@@ -1,0 +1,19 @@
+# Pipeline components
+
+```mermaid
+flowchart LR
+    CLI["Bash pipeline entry point"] -->|calls| Select["Repair structure and select variants"]
+    CLI -->|calls for each missing run| Model["Construct a mutant model or copy the repaired wild type"]
+    CLI -->|calls| Prep["Prepare topology and coordinates"]
+    CLI -->|calls| Sim["Simulate on CPU or GPU"]
+    CLI -->|calls| Post["Analyze trajectories and plot results"]
+    Select -->|RepairPDB and PositionScan| FoldX["FoldX"]
+    Model -->|BuildModel for mutants| FoldX
+    Prep -->|protein selection, psfgen, solvate and autoionize| VMD["VMD and Tcl"]
+    Sim -->|configuration and thread count| NAMD["NAMD 3"]
+    Post -->|trajectory metrics and Q values using timestep and DCD frequency| VMD
+    Post -->|runs plot.py on analysis data| Python["Poetry and Python"]
+```
+
+[The entry point](../../pipeline/scripts/pipeline.sh) runs repair first, then scans by default, reads the existing list with `-m`, or writes a WT-only list with `-w`. It schedules enough additional runs to reach the total requested with `-r` by counting existing postprocessing directories.
+[Preprocessing](../../pipeline/scripts/preprocess.sh), [simulation](../../pipeline/scripts/simulate.sh), and [postprocessing](../../pipeline/scripts/postprocess.sh) run in that order for each scheduled run. The arrows show calls and tool interfaces.

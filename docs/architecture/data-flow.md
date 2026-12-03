@@ -1,0 +1,58 @@
+# Pipeline data flow
+
+```mermaid
+flowchart TD
+    Start([Start pipeline.sh]) --> Cached{"Repaired PDB exists?"}
+    Cached -->|yes, reuse| Repaired[/"1COF_Repair.pdb"/]
+    Cached -->|no| Repair("Run FoldX RepairPDB")
+    Original[/"common/1COF.pdb"/] --> Repair
+    Repair -->|move repaired PDB to pipeline root| Repaired
+    Repair --> RepairArtifacts[/"output/repair_pdb/ auxiliary outputs"/]
+
+    Repaired --> Mode{"Which variant selection mode?"}
+    Mode -->|wild type, -w takes precedence over -m| WriteWT("Replace list with WT")
+    Mode -->|manual, -m, reuse existing list| Ranked
+    Mode -->|default| Scan("Run FoldX PositionScan per position")
+    Codes[/"amino_acid_codes.txt"/] --> Scan
+    Scan --> ScanArtifacts[/"output/position_scan/runs/POSITION/ and POSITION.txt in output/position_scan/"/]
+    ScanArtifacts --> Rank("Drop first row per position, sort by score and convert residue codes")
+    Codes --> Rank
+    Rank --> Ranked[/"sorted_positions.txt"/]
+    WriteWT --> Ranked
+
+    Ranked --> Schedule("Select up to k entries and schedule missing runs to reach -r")
+    DoneDirs[/"Existing output/postprocessed/ run directories"/] -->|count matching directories and start after the highest run index| Schedule
+    Schedule -->|for each missing run| IsWT{"Wild-type mode?"}
+    IsWT -->|yes| Copy("Copy repaired PDB")
+    IsWT -->|no| List("Convert underscores in the entry to commas for FoldX")
+    List --> Mutants[/"output/build_model/RUN/individual_list.txt"/]
+    Mutants --> Build("Run FoldX BuildModel")
+    Repaired --> Copy
+    Repaired --> Build
+    Copy --> Model[/"output/build_model/RUN/1COF_Repair_1.pdb"/]
+    Build --> Model
+
+    Model --> Extract("Extract protein atoms with VMD")
+    Extract --> Protein[/"output/preprocessed/RUN/cofp.pdb"/]
+    Protein --> Psfgen("Run cof.pgn with VMD psfgen")
+    Psfgen --> Dry[/"output/preprocessed/RUN/cof.pdb and cof.psf"/]
+    Dry --> Solvate("Solvate with VMD")
+    Solvate --> Water[/"output/preprocessed/RUN/cof_wb.pdb and cof_wb.psf"/]
+    Water --> Ionize("Ionize with VMD")
+    Ionize --> Ionized[/"output/preprocessed/RUN/cof_ionized.pdb and cof_ionized.psf"/]
+    Ionized --> Sim("Run NAMD 3")
+    Config[/"cpu.conf or gpu.conf"/] -->|selected by -g| Sim
+    Sim --> Traj[/"output/simulated/RUN/cof_eq.pdb.dcd"/]
+
+    Traj --> Analyze("Analyze trajectory with VMD and Tcl")
+    Ionized -->|PSF only| Analyze
+    FrameTime[/"Timing arguments in postprocess.sh"/] -->|2 fs timestep and 250 steps per DCD frame| Analyze
+    Analyze --> Data[/"output/postprocessed/RUN/analysis/*.dat"/]
+    Analyze --> Residues[/"output/postprocessed/RUN/analysis/qvalue_per_residue/residue_*.dat"/]
+    Data --> Plot("Plot with Poetry and common/plot.py")
+    Plot --> Plots[/"output/postprocessed/RUN/plots/"/]
+```
+
+Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` unless they start with `common/`, which is relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.
+
+[Position scanning](../../pipeline/scripts/position_scan.sh) sorts on the second column in ascending numeric order. [Postprocessing](../../pipeline/scripts/postprocess.sh) passes only the top-level `analysis/*.dat` files to the pipeline plotter. The per-residue tables are also available to the separate [exploratory plotting script](../../eda/plot_per_residue_q_stats.py).

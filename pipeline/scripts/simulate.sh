@@ -17,9 +17,11 @@ esac
 folder_count=$(find output/preprocessed -mindepth 1 -maxdepth 1 -type d | wc -l)
 
 while read -r mutation rest; do
+    [[ -z ${PIPELINE_MUTATION:-} || $mutation == "$PIPELINE_MUTATION" ]] || continue
     if [[ $idx -ge $k || $idx -ge $folder_count ]]; then
         break
     fi
+    mutation+=${4-}
 
     # Creating input and output environment variables
     export NAMD_STRUCTURE="${PWD}/output/preprocessed/${mutation}/cof_ionized.psf"

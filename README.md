@@ -38,6 +38,8 @@ The tools we used are:
 From the repository root, run `poetry install` and make sure `foldx`, `vmd`, `namd3`, and `poetry` are on your `PATH`. Use a CUDA-enabled NAMD build for `-g`.
 Then `cd pipeline` and run `bash ./scripts/pipeline.sh --help` for options or `bash ./scripts/pipeline.sh -k 5 -p 4` to scan and process up to five entries.
 For `-m`, create `pipeline/sorted_positions.txt` with one entry per line **and a final newline**. Use FoldX mutation codes such as `KA23R`, or join codes with `_` for a combined mutant, as in `KA23R_SA89M`.
+Use `bash ./scripts/pipeline.sh -w` to run only the wild-type simulation. This replaces `sorted_positions.txt` with `WT`.
+From `pipeline/`, run `bash ./scripts/pipeline.sh -m -k 1 -r 3` to bring the first listed mutation to three runs. Existing folders in `output/postprocessed/` count toward the total. New runs continue after the highest existing suffix, starting with `{mutation}` when no runs exist.
 Stage outputs are written under `pipeline/output/`.
 
 We present here a step by step guide on what we did.

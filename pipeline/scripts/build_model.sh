@@ -7,12 +7,13 @@ k=${1:-15}
 idx=0
 
 while read -r mutation rest; do
+    [[ -z ${PIPELINE_MUTATION:-} || $mutation == "$PIPELINE_MUTATION" ]] || continue
     # Considering only the top-k mutations
     if [[ $idx -ge $k ]]; then
         break
     fi
 
-    output_dir="output/build_model/$mutation"
+    output_dir="output/build_model/${mutation}${2-}"
     mkdir -p "$output_dir" || exit 1
     printf '%s;\n' "${mutation//_/,}" > "$output_dir/individual_list.txt"
 
