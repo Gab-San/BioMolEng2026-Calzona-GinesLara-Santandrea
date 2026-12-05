@@ -39,8 +39,12 @@ From the repository root, run `poetry install` and make sure `foldx`, `vmd`, `na
 Then `cd pipeline` and run `bash ./scripts/pipeline.sh --help` for options or `bash ./scripts/pipeline.sh -k 5 -p 4` to scan and process up to five entries.
 For `-m`, create `pipeline/sorted_positions.txt` with one entry per line **and a final newline**. Use FoldX mutation codes such as `KA23R`, or join codes with `_` for a combined mutant, as in `KA23R_SA89M`.
 Use `bash ./scripts/pipeline.sh -w` to run only the wild-type simulation. This replaces `sorted_positions.txt` with `WT`.
-From `pipeline/`, run `bash ./scripts/pipeline.sh -m -k 1 -r 3` to bring the first listed mutation to three runs. Existing folders in `output/postprocessed/` count toward the total. New runs continue after the highest existing suffix, starting with `{mutation}` when no runs exist.
-Stage outputs are written under `pipeline/output/`.
+From `pipeline/`, run `bash ./scripts/pipeline.sh -m -k 1 -r 3` to bring the first listed mutation to three 1 ns runs. Add `-l` for 10 ns, and combine it with `-g` to use the 10 ns GPU configuration.
+Only postprocessed folders for the selected duration count toward `-r`. New runs continue after the highest suffix in the simulated and postprocessed folders for that duration.
+Simulations and analyses are stored in `pipeline/output/simulated/{1_ns,10_ns}/` and `pipeline/output/postprocessed/{1_ns,10_ns}/`. Both durations reuse available ionized inputs from `pipeline/output/preprocessed/`.
+The original inputs and logs for the migrated 10 ns wild-type runs are preserved under `pipeline/output/postprocessed/10_ns/wt-gpu-10ns-8-replicates/`.
+
+`eda/plot_qvalues.py` compares 1 ns mutant runs against the 10 ns wild-type reference. Pass `-l` to compare 10 ns mutant runs instead. `eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory.
 
 We present here a step by step guide on what we did.
 

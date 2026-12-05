@@ -14,7 +14,7 @@ RESIDUE_SUBDIR = Path("analysis/qvalue_per_residue")
 
 
 def parse_arguments():
-    default_postprocessed_dir = SCRIPT_DIR.parent / "pipeline/output/postprocessed"
+    postprocessed_root = SCRIPT_DIR.parent / "pipeline/output/postprocessed"
 
     parser = argparse.ArgumentParser(
         usage="%(prog)s [options] [MUTATION ...] [WINDOW] [{ps,ns}]",
@@ -25,14 +25,11 @@ def parse_arguments():
         help="Mutation names or 'all' (default), followed by a window (default: 2500) "
              "and its unit (default: ps). Example: WT A45G 2.5 ns.",
     )
+    parser.add_argument("-l", action="store_true", help="Use 10 ns results (default: 1 ns)")
     parser.add_argument(
         "--postprocessed-dir",
         type=Path,
-        default=default_postprocessed_dir,
-        help=(
-            "Directory containing the mutation directories "
-            f"(default: {default_postprocessed_dir})"
-        ),
+        help="Override the duration-specific directory containing the run folders",
     )
     parser.add_argument(
         "--output-dir",
@@ -42,6 +39,8 @@ def parse_arguments():
     )
 
     args = parser.parse_intermixed_args()
+    duration = "10_ns" if args.l else "1_ns"
+    args.postprocessed_dir = args.postprocessed_dir or postprocessed_root / duration
     mutations = args.selection
     args.time_unit = mutations.pop() if mutations and mutations[-1] in {"ps", "ns"} else "ps"
     args.window = 2500.0
@@ -248,6 +247,10 @@ def plot_comparison(means_by_mutation, window_title):
 def main():
     args = parse_arguments()
     mutations = get_mutations(args)
+    wt_run = next((path.parent.parent.name for path in sorted(args.postprocessed_dir.glob("WT*/analysis/qvalue_per_residue"))
+                   if re.fullmatch(r"WT(?:_[1-9][0-9]*)?", path.parent.parent.name)
+                   and any(path.glob("residue_*.dat"))), "WT")
+    mutations = list(dict.fromkeys(wt_run if name == "WT" else name for name in mutations))
     window_title = f"{args.window:g} {args.time_unit}"
     window_label = f"{args.window:g}{args.time_unit}"
 
@@ -261,15 +264,16 @@ def main():
         print(f"Window: final {window_title} (trajectory time unit: {data_unit})")
     else:
         means_by_mutation = {}
-        wt = ["WT"] if any((args.postprocessed_dir / "WT" / RESIDUE_SUBDIR).glob("residue_*.dat")) else []
-        for mutation in [*(name for name in mutations if name != "WT"), *wt]:
-            residues, samples, _ = load_residue_samples(args, mutation, required=mutation != "WT")
-            means_by_mutation[mutation] = {
+        wt = [wt_run] if any((args.postprocessed_dir / wt_run / RESIDUE_SUBDIR).glob("residue_*.dat")) else []
+        for mutation in [*(name for name in mutations if name != wt_run), *wt]:
+            residues, samples, _ = load_residue_samples(args, mutation, required=mutation != wt_run)
+            means_by_mutation["WT" if mutation == wt_run else mutation] = {
                 residue: values.mean() for residue, values in zip(residues, samples, strict=True)
             }
         fig, residues = plot_comparison(means_by_mutation, window_title)
         output_dir = args.output_dir or SCRIPT_DIR / "output"
-        filename = f"qvalue_per_residue_mean_comparison_last_{window_label}.png"
+        suffix = "_10_ns" if args.postprocessed_dir.name == "10_ns" else ""
+        filename = f"qvalue_per_residue_mean_comparison{suffix}_last_{window_label}.png"
         print(f"Mutations compared: {len(mutations)}")
         print(f"Window: final {window_title}")
 

@@ -5,7 +5,7 @@ flowchart LR
     CLI["Bash pipeline entry point"] -->|calls| Select["Repair structure and select variants"]
     CLI -->|calls for each missing run| Model["Construct a mutant model or copy the repaired wild type"]
     CLI -->|calls| Prep["Prepare topology and coordinates"]
-    CLI -->|calls| Sim["Simulate on CPU or GPU"]
+    CLI -->|calls| Sim["Simulate for 1 ns or 10 ns on CPU or GPU"]
     CLI -->|calls| Post["Analyze trajectories and plot results"]
     Select -->|RepairPDB and PositionScan| FoldX["FoldX"]
     Model -->|BuildModel for mutants| FoldX
@@ -15,5 +15,5 @@ flowchart LR
     Post -->|runs plot.py on analysis data| Python["Poetry and Python"]
 ```
 
-[The entry point](../../pipeline/scripts/pipeline.sh) runs repair first, then scans by default, reads the existing list with `-m`, or writes a WT-only list with `-w`. It schedules enough additional runs to reach the total requested with `-r` by counting existing postprocessing directories.
+[The entry point](../../pipeline/scripts/pipeline.sh) runs repair first, then scans by default, reads the existing list with `-m`, or writes a WT-only list with `-w`. It defaults to 1 ns, selects 10 ns with `-l`, and counts existing postprocessing directories for the selected duration when applying `-r`.
 [Preprocessing](../../pipeline/scripts/preprocess.sh), [simulation](../../pipeline/scripts/simulate.sh), and [postprocessing](../../pipeline/scripts/postprocess.sh) run in that order for each scheduled run. The arrows show calls and tool interfaces.

@@ -21,8 +21,12 @@ flowchart TD
     WriteWT --> Ranked
 
     Ranked --> Schedule("Select up to k entries and schedule missing runs to reach -r")
-    DoneDirs[/"Existing output/postprocessed/ run directories"/] -->|count matching directories and start after the highest run index| Schedule
-    Schedule -->|for each missing run| IsWT{"Wild-type mode?"}
+    Duration[/"DURATION is 1_ns by default or 10_ns with -l"/] --> Schedule
+    DoneDirs[/"output/postprocessed/DURATION/ run directories"/] -->|count matches| Schedule
+    SimDirs[/"output/simulated/DURATION/ run directories"/] -->|reserve existing suffixes alongside postprocessed runs| Schedule
+    Schedule -->|for each missing run| Prepared{"Shared ionized PDB and PSF present?"}
+    Prepared -->|yes, reuse| Ionized
+    Prepared -->|no| IsWT{"Wild-type mode?"}
     IsWT -->|yes| Copy("Copy repaired PDB")
     IsWT -->|no| List("Convert underscores in the entry to commas for FoldX")
     List --> Mutants[/"output/build_model/RUN/individual_list.txt"/]
@@ -41,16 +45,17 @@ flowchart TD
     Water --> Ionize("Ionize with VMD")
     Ionize --> Ionized[/"output/preprocessed/RUN/cof_ionized.pdb and cof_ionized.psf"/]
     Ionized --> Sim("Run NAMD 3")
-    Config[/"cpu.conf or gpu.conf"/] -->|selected by -g| Sim
-    Sim --> Traj[/"output/simulated/RUN/cof_eq.pdb.dcd"/]
+    Config[/"cpu_DURATION.conf or gpu_DURATION.conf"/] -->|selected by duration and -g| Sim
+    Sim --> Traj[/"output/simulated/DURATION/RUN/cof_eq.pdb.dcd"/]
 
     Traj --> Analyze("Analyze trajectory with VMD and Tcl")
-    Ionized -->|PSF only| Analyze
+    Ionized -->|shared PSF unless the trajectory has its own PSF| Analyze
+    ArchivedPSF[/"output/simulated/10_ns/WT_N/cof_ionized.psf link"/] -->|original PSF for migrated WT runs| Analyze
     FrameTime[/"Timing arguments in postprocess.sh"/] -->|2 fs timestep and 250 steps per DCD frame| Analyze
-    Analyze --> Data[/"output/postprocessed/RUN/analysis/*.dat"/]
-    Analyze --> Residues[/"output/postprocessed/RUN/analysis/qvalue_per_residue/residue_*.dat"/]
+    Analyze --> Data[/"output/postprocessed/DURATION/RUN/analysis/*.dat"/]
+    Analyze --> Residues[/"output/postprocessed/DURATION/RUN/analysis/qvalue_per_residue/residue_*.dat"/]
     Data --> Plot("Plot with Poetry and common/plot.py")
-    Plot --> Plots[/"output/postprocessed/RUN/plots/"/]
+    Plot --> Plots[/"output/postprocessed/DURATION/RUN/plots/"/]
 ```
 
 Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` unless they start with `common/`, which is relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.

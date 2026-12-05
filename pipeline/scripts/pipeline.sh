@@ -2,12 +2,13 @@
 
 if [[ ${1-} == --help ]]; then
     cat <<'EOF'
-Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-p THREADS] [-g] [-m] [-w]
+Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-p THREADS] [-g] [-l] [-m] [-w]
 Run from the pipeline/ directory.
   -k COUNT    Process up to COUNT mutation entries (default: 15).
   -r COUNT    Bring each selected mutation to COUNT total runs (default: 1).
   -p THREADS  Use THREADS for NAMD (default: 2).
   -g          Use the GPU configuration (default: CPU).
+  -l          Run 10 ns simulations (default: 1 ns).
   -m          Skip the position scan and use sorted_positions.txt.
   -w          Run ONLY the wildtype simulation.
   --help      Show this help and exit.
@@ -22,13 +23,15 @@ processors=2
 gpu=0
 manual_positions=0
 wildtype=0
+export PIPELINE_DURATION=1_ns
 
-while getopts ":k:r:p:gmw" option; do
+while getopts ":k:r:p:glmw" option; do
     case "$option" in
         k) k=$OPTARG ;;
         r) repetitions=$OPTARG ;;
         p) processors=$OPTARG ;;
         g) gpu=1 ;;
+        l) PIPELINE_DURATION=10_ns ;;
         m) manual_positions=1 ;;
         w) wildtype=1 ;;
         :) echo "Option -$OPTARG needs a value." >&2; exit 1 ;;
@@ -57,13 +60,17 @@ else
 fi
 
 run_mutation_stages() {
-    if [[ $wildtype -eq 1 ]]; then
-        mkdir -p "output/build_model/WT$1" || return 1
-        cp 1COF_Repair.pdb "output/build_model/WT$1/1COF_Repair_1.pdb" || return 1
-    else
-        bash scripts/build_model.sh "$k" "$1" || return 1
+    local run="${PIPELINE_MUTATION}$1" prepared
+    prepared="output/preprocessed/$run/cof_ionized"
+    if [[ ! -s $prepared.psf || ! -s $prepared.pdb ]]; then
+        if [[ $wildtype -eq 1 ]]; then
+            mkdir -p "output/build_model/$run" || return 1
+            cp 1COF_Repair.pdb "output/build_model/$run/1COF_Repair_1.pdb" || return 1
+        else
+            bash scripts/build_model.sh "$k" "$1" || return 1
+        fi
+        bash scripts/preprocess.sh "$k" "$1" || return 1
     fi
-    bash scripts/preprocess.sh "$k" "$1" || return 1
     bash scripts/simulate.sh "$k" "$processors" "$gpu" "$1" || return 1
     bash scripts/postprocess.sh "$k" "$1"
 }
@@ -77,14 +84,19 @@ run_repetitions() {
 }
 idx=0
 while read -r mutation rest && ((idx++ < k)); do
-    base="output/postprocessed/$mutation"
     existing=0 next=0
-    [[ ! -d $base ]] || { existing=1; next=1; }
-    for folder in "$base"_[1-9]*; do
-        suffix=${folder#"$base"_}
-        [[ -d $folder && $suffix =~ ^[1-9][0-9]*$ ]] || continue
-        ((existing++))
-        ((suffix < next)) || next=$((suffix + 1))
+    for stage in postprocessed simulated; do
+        base="output/$stage/$PIPELINE_DURATION/$mutation"
+        for folder in "$base" "$base"_[1-9]*; do
+            [[ -d $folder ]] || continue
+            suffix=0
+            if [[ $folder != "$base" ]]; then
+                suffix=${folder#"$base"_}
+                [[ $suffix =~ ^[1-9][0-9]*$ ]] || continue
+            fi
+            [[ $stage != postprocessed ]] || ((existing++))
+            ((suffix < next)) || next=$((suffix + 1))
+        done
     done
     if ((existing < repetitions)); then
         run_repetitions "$mutation" "$next" "$((next + repetitions - existing))" || exit 1

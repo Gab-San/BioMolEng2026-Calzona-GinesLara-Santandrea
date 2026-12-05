@@ -5,14 +5,19 @@ import matplotlib.pyplot as plt
 import numpy as np
 parser = ArgumentParser()
 parser.add_argument("mutations", nargs="*", help="Mutation folders to plot in the given order")
-requested = parser.parse_args().mutations
+parser.add_argument("-l", action="store_true", help="Compare 10 ns mutants (default: 1 ns mutants)")
+args = parser.parse_args()
+requested = args.mutations
 eda = Path(__file__).resolve().parent
-source = eda.parent / "pipeline/output/postprocessed"
-wt_source = source.parent / "wt-gpu-10ns-8-replicates"
+postprocessed = eda.parent / "pipeline/output/postprocessed"
+wt_source = postprocessed / "10_ns"
+source = wt_source if args.l else postprocessed / "1_ns"
 wt_run = re.compile(r"WT(?:_[1-9][0-9]*)?")
 run_suffix = re.compile(r"_[1-9][0-9]*$")
-wt_replicates = sorted(path for path in wt_source.iterdir() if path.is_dir() and wt_run.fullmatch(path.name))
-mutant_runs = sorted((path for path in source.iterdir() if path.is_dir() and not wt_run.fullmatch(path.name)),
+wt_replicates = sorted(path for path in wt_source.iterdir()
+                       if wt_run.fullmatch(path.name) and (path / "analysis/qvalue.dat").is_file())
+mutant_runs = sorted((path for path in source.iterdir()
+                      if not wt_run.fullmatch(path.name) and (path / "analysis/qvalue.dat").is_file()),
                      key=lambda path: (path.name.count("_"), path.name))
 variants = wt_replicates + mutant_runs
 if requested:
@@ -21,11 +26,10 @@ if requested:
         parser.error("Unknown mutation folders: " + ", ".join(sorted(missing)))
     variants = [path for path in variants if run_suffix.sub("", path.name) in requested or wt_run.fullmatch(path.name)]
 labels, samples = [run_suffix.sub("", path.name) for path in variants], []
-wt_window_ps, mutant_window_ps = 2500, 250
+wt_window_ps, mutant_window_ps = 2500, 2500 if args.l else 250
 for variant in variants:
-    is_wt = variant.parent == wt_source
-    analysis = variant / ("postprocessed/analysis" if is_wt else "analysis")
-    time, q = np.loadtxt(analysis / "qvalue.dat", skiprows=1, usecols=(0, 1), unpack=True)
+    is_wt = wt_run.fullmatch(variant.name)
+    time, q = np.loadtxt(variant / "analysis/qvalue.dat", skiprows=1, usecols=(0, 1), unpack=True)
     # Legacy pipeline tables used 10 ps per frame for trajectories saved every 0.5 ps.
     if time.size > 1 and np.allclose(np.diff(time), 10.0):
         time *= 0.5 / 10.0
@@ -57,5 +61,5 @@ label_height = max((tick.get_window_extent().height for tick in ax.get_xticklabe
 fig.set_figheight(max(fig.get_figheight(), 4 + label_height))
 fig.set_layout_engine("constrained")
 (eda / "output").mkdir(exist_ok=True)
-filename = "qvalue_boxplots_selected.png" if requested else "qvalue_boxplots.png"
+filename = f"qvalue_boxplots{'_10_ns' if args.l else ''}{'_selected' if requested else ''}.png"
 fig.savefig(eda / "output" / filename, dpi=180)

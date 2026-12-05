@@ -16,6 +16,7 @@ sequenceDiagram
     participant Plot as Poetry and Python
 
     User->>Pipeline: Run from pipeline/ with CLI options
+    Pipeline->>Pipeline: Select 1 ns by default or 10 ns with -l
     Pipeline->>Repair: Ensure 1COF_Repair.pdb is available
     opt Repaired PDB is absent
         Repair->>FoldX: RepairPDB using common/1COF.pdb
@@ -34,21 +35,23 @@ sequenceDiagram
     end
 
     loop Up to k entries from sorted_positions.txt
-        Pipeline->>Pipeline: Count existing postprocessed folders and find next run suffix
+        Pipeline->>Pipeline: Count postprocessed folders and find the next suffix for this duration
         loop Each run still needed to reach -r
-            alt Wild type
-                Pipeline->>Pipeline: Copy repaired PDB as the run's build model
-            else Mutant
-                Pipeline->>Model: Select the mutation and pass the run suffix
-                Model->>FoldX: BuildModel with individual_list.txt
+            opt Shared ionized PDB or PSF missing
+                alt Wild type
+                    Pipeline->>Pipeline: Copy repaired PDB as the run's build model
+                else Mutant
+                    Pipeline->>Model: Select the mutation and pass the run suffix
+                    Model->>FoldX: BuildModel with individual_list.txt
+                end
+                Pipeline->>Prep: Prepare the selected run
+                Prep->>VMD: Extract protein atoms
+                Prep->>VMD: Run cof.pgn with psfgen
+                Prep->>VMD: Solvate and ionize
             end
-            Pipeline->>Prep: Prepare the selected run
-            Prep->>VMD: Extract protein atoms
-            Prep->>VMD: Run cof.pgn with psfgen
-            Prep->>VMD: Solvate and ionize
-            Pipeline->>Sim: Pass the run suffix, thread count and CPU/GPU flag
+            Pipeline->>Sim: Pass duration, run suffix, thread count and CPU/GPU flag
             Sim->>NAMD: Read ionized PSF/PDB and the selected config
-            Pipeline->>Post: Analyze the selected run
+            Pipeline->>Post: Analyze the selected run for this duration
             Note over Post,VMD: All three scripts receive a 2 fs timestep and 250 steps per DCD frame
             Post->>VMD: Run analysisMD.tcl on PSF and DCD
             Post->>VMD: Run atomq.tcl on PSF and DCD
@@ -58,6 +61,6 @@ sequenceDiagram
     end
 ```
 
-[The entry point](../../pipeline/scripts/pipeline.sh) passes the selected entry as `PIPELINE_MUTATION` to the stage scripts and the run suffix as an argument. Run zero uses the bare mutation name, and later runs append `_1`, `_2`, and so on. The scheduler counts matching directories even if analysis files are missing, then assigns any new runs after the highest existing index.
+[The entry point](../../pipeline/scripts/pipeline.sh) exports `PIPELINE_DURATION` and passes the selected entry as `PIPELINE_MUTATION` and the run suffix as an argument. Run zero uses the bare mutation name, and later runs append `_1`, `_2`, and so on. For the selected duration, the scheduler counts postprocessed directories even if analysis files are missing and assigns new runs after the highest suffix in either simulated or postprocessed output.
 
 Arrows show calls and their inputs. The dashed arrow shows the scan's file output, which the entry point reads after the scan.

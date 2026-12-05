@@ -18,9 +18,9 @@ flowchart LR
         Inputs["amino_acid_codes.txt, repaired PDB and sorted_positions.txt"]
         Scores["sorted_positions_single.txt"]
         Pgn["cof.pgn"]
-        Conf["cpu.conf and gpu.conf"]
+        Conf["CPU and GPU configs for 1_ns and 10_ns"]
         Results[/"output/ stage artifacts"/]
-        WTReplicates[/"output/wt-gpu-10ns-8-replicates/"/]
+        DurationResults[/"output/simulated/ and output/postprocessed/ split into 1_ns and 10_ns"/]
     end
     subgraph Common["common/"]
         Pdb["1COF.pdb"]
@@ -47,7 +47,7 @@ flowchart LR
     Entry -->|calls| Sim
     Entry -->|calls| Post
     Entry -->|reads or replaces sorted_positions.txt| Inputs
-    Entry -->|counts postprocessed run directories| Results
+    Entry -->|counts postprocessed runs and finds the next suffix for the selected duration| DurationResults
     Select -->|reads original PDB for repair| Pdb
     Select -->|reads or writes stage files| Inputs
     Model -->|reads repaired PDB and mutation list| Inputs
@@ -55,16 +55,19 @@ flowchart LR
     Pgn -->|loads topology| Top
     Sim -->|passes selected config to NAMD| Conf
     Conf -->|references force-field parameters| Params
+    Sim -->|reads shared prepared inputs| Results
+    Sim -->|writes trajectories and restart files| DurationResults
     Post -->|runs with VMD using PSF, DCD, timestep and DCD frequency| Analysis
     Analysis -->|atomq.tcl and per_residue.tcl source| Extensions
     Post -->|executes through Poetry| Plot
     Post -->|Poetry uses project environment| Env
-    Post -->|reads PSF and DCD, writes analysis data and plots| Results
+    Post -->|reads prepared PSF by default| Results
+    Post -->|reads trajectories and writes analysis data and plots| DurationResults
     Explore -->|reads mutation scores| Scores
-    Explore -->|reads WT RMSF and writes figures| Results
+    Explore -->|reads WT RMSF by duration and writes 10 ns RMSF figures| DurationResults
+    Explore -->|writes shared scores plot and 1 ns RMSF figures| Results
     Explore -->|imports read_data and create_graph| Plot
-    QPlots -->|read mutant qvalue.dat or per-residue tables| Results
-    QPlots -->|plot_qvalues.py reads WT qvalue.dat| WTReplicates
+    QPlots -->|read mutant Q tables by duration and overall WT Q from 10_ns| DurationResults
     QPlots -->|write overall Q comparisons and default per-residue comparisons| QFigures
     WTInputs -->|preparation config references| Top
     WTInputs -->|NAMD configs reference| Params
@@ -72,4 +75,4 @@ flowchart LR
 
 Subgraphs show repository containment. Labelled arrows show script calls, configuration references, or file access. The `output/` node represents generated artifacts.
 
-[The automated wild-type branch](../../pipeline/scripts/pipeline.sh) copies the repaired PDB into the pipeline's build-model directory. The [standalone wild-type preparation](../../wt/cof.pgn) and [NAMD configuration](../../wt/eq_min.conf) declare their own shared force-field references. The [pipeline CPU](../../pipeline/cpu.conf) and [GPU](../../pipeline/gpu.conf) configs both declare `../common/par_all27_prot_lipid.inp`; the simulation wrapper launches NAMD from the run's `output/simulated/` subdirectory.
+[The automated wild-type branch](../../pipeline/scripts/pipeline.sh) copies the repaired PDB when shared prepared inputs are missing. The [simulation wrapper](../../pipeline/scripts/simulate.sh) launches NAMD from the duration-specific run directory and supplies the absolute force-field parameter path. The [standalone wild-type preparation](../../wt/cof.pgn) and [NAMD configuration](../../wt/eq_min.conf) declare their own force-field references.
