@@ -58,7 +58,7 @@ flowchart LR
     Sim -->|reads shared prepared inputs| Results
     Sim -->|writes trajectories and restart files| DurationResults
     Post -->|runs with VMD using PSF, DCD, timestep and DCD frequency| Analysis
-    Analysis -->|atomq.tcl and per_residue.tcl source| Extensions
+    Analysis -->|Q scripts source the absolute path supplied by postprocess.sh| Extensions
     Post -->|executes through Poetry| Plot
     Post -->|Poetry uses project environment| Env
     Post -->|reads prepared PSF by default| Results

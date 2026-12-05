@@ -1,6 +1,7 @@
 #!/bin/bash
 
 pipeline_dir=$PWD
+export VMD_EXTENSIONS="$pipeline_dir/../common/VMDextensions.tcl"
 duration=${PIPELINE_DURATION:-1_ns}
 # Match timestep and dcdfreq in the NAMD configurations.
 timestep=2.0 dcdfreq=250
@@ -36,10 +37,12 @@ while read -r mutation rest; do
         # Postprocessing Q-value calculation
         vmd -dispdev text -e "${pipeline_dir}/../common/atomq.tcl" \
          -args "$psf" "$trajectory" "$timestep" "$dcdfreq" < /dev/null || exit 1
+        [[ -s analysis/qvalue.dat ]] || { echo "Missing Q values for $mutation" >&2; exit 1; }
 
         # Per-residue Q-value calculation
         vmd -dispdev text -e "${pipeline_dir}/../common/per_residue.tcl" \
          -args "$psf" "$trajectory" "$timestep" "$dcdfreq" < /dev/null || exit 1
+        compgen -G 'analysis/qvalue_per_residue/residue_*.dat' > /dev/null || { echo "Missing per-residue Q values for $mutation" >&2; exit 1; }
 
         # Plotting
         poetry run python3 "${pipeline_dir}/../common/plot.py" analysis/*.dat -o plots || exit 1

@@ -56,6 +56,7 @@ sequenceDiagram
             Post->>VMD: Run analysisMD.tcl on PSF and DCD
             Post->>VMD: Run atomq.tcl on PSF and DCD
             Post->>VMD: Run per_residue.tcl on PSF and DCD
+            Post->>Post: Check overall and per-residue Q outputs before plotting
             Post->>Plot: Run plot.py on analysis/*.dat
         end
     end
@@ -64,3 +65,4 @@ sequenceDiagram
 [The entry point](../../pipeline/scripts/pipeline.sh) exports `PIPELINE_DURATION` and passes the selected entry as `PIPELINE_MUTATION` and the run suffix as an argument. Run zero uses the bare mutation name, and later runs append `_1`, `_2`, and so on. For the selected duration, the scheduler counts postprocessed directories even if analysis files are missing and assigns new runs after the highest suffix in either simulated or postprocessed output.
 
 Arrows show calls and their inputs. The dashed arrow shows the scan's file output, which the entry point reads after the scan.
+With `-j`, each batch can run simulations from different mutations. The pipeline waits for the batch before scheduling more.

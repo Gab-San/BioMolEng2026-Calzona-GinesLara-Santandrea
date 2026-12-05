@@ -40,7 +40,8 @@ proc run_per_residue_q {arguments} {
         error "Output path exists but is not a directory: $output_dir"
     }
 
-    set ext "../../../../common/VMDextensions.tcl"
+    set ext "../../../../../common/VMDextensions.tcl"
+    if {[info exists ::env(VMD_EXTENSIONS)]} {set ext $::env(VMD_EXTENSIONS)}
     if {![file readable $ext]} {
         set current_script [info script]
         if {$current_script ne ""} {

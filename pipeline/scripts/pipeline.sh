@@ -2,10 +2,11 @@
 
 if [[ ${1-} == --help ]]; then
     cat <<'EOF'
-Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-p THREADS] [-g] [-l] [-m] [-w]
+Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-j COUNT] [-p THREADS] [-g] [-l] [-m] [-w]
 Run from the pipeline/ directory.
   -k COUNT    Process up to COUNT mutation entries (default: 15).
   -r COUNT    Bring each selected mutation to COUNT total runs (default: 1).
+  -j COUNT    Run up to COUNT simulations concurrently across mutations (default: 1).
   -p THREADS  Use THREADS for NAMD (default: 2).
   -g          Use the GPU configuration (default: CPU).
   -l          Run 10 ns simulations (default: 1 ns).
@@ -19,16 +20,18 @@ fi
 # Getting parameters
 k=15
 repetitions=1
+jobs=1
 processors=2
 gpu=0
 manual_positions=0
 wildtype=0
 export PIPELINE_DURATION=1_ns
 
-while getopts ":k:r:p:glmw" option; do
+while getopts ":k:r:j:p:glmw" option; do
     case "$option" in
         k) k=$OPTARG ;;
         r) repetitions=$OPTARG ;;
+        j) jobs=$OPTARG ;;
         p) processors=$OPTARG ;;
         g) gpu=1 ;;
         l) PIPELINE_DURATION=10_ns ;;
@@ -43,6 +46,7 @@ if [[ ! $repetitions =~ ^[1-9][0-9]*$ ]]; then
     echo 'Option -r needs a positive integer.' >&2
     exit 1
 fi
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || { echo 'Option -j needs a positive integer.' >&2; exit 1; }
 
 # Running pipeline.
 bash scripts/repair.sh
@@ -74,16 +78,27 @@ run_mutation_stages() {
     bash scripts/simulate.sh "$k" "$processors" "$gpu" "$1" || return 1
     bash scripts/postprocess.sh "$k" "$1"
 }
+wait_for_runs() {
+    local pid failed=0
+    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    pids=()
+    return "$failed"
+}
 run_repetitions() {
     local mutation=${1-} run suffix k=$k
     [[ -z $mutation ]] || k=1
     for ((run = ${2:-0}; run < ${3:-repetitions}; run++)); do
         suffix="_$run"
-        PIPELINE_MUTATION=$mutation run_mutation_stages "${suffix#_0}" || return 1
+        PIPELINE_MUTATION=$mutation run_mutation_stages "${suffix#_0}" &
+        pids+=("$!")
+        if (( ${#pids[@]} == jobs )); then wait_for_runs || return 1; fi
     done
 }
-idx=0
+idx=0 pids=()
+declare -A scheduled=()
 while read -r mutation rest && ((idx++ < k)); do
+    [[ -n $mutation && -z ${scheduled[$mutation]:-} ]] || continue
+    scheduled[$mutation]=1
     existing=0 next=0
     for stage in postprocessed simulated; do
         base="output/$stage/$PIPELINE_DURATION/$mutation"
@@ -101,4 +116,4 @@ while read -r mutation rest && ((idx++ < k)); do
     if ((existing < repetitions)); then
         run_repetitions "$mutation" "$next" "$((next + repetitions - existing))" || exit 1
     fi
-done < sorted_positions.txt
+done < sorted_positions.txt && wait_for_runs
