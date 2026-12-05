@@ -20,6 +20,7 @@ flowchart LR
         Pgn["cof.pgn"]
         Conf["cpu.conf and gpu.conf"]
         Results[/"output/ stage artifacts"/]
+        WTReplicates[/"output/wt-gpu-10ns-8-replicates/"/]
     end
     subgraph Common["common/"]
         Pdb["1COF.pdb"]
@@ -62,7 +63,8 @@ flowchart LR
     Explore -->|reads mutation scores| Scores
     Explore -->|reads WT RMSF and writes figures| Results
     Explore -->|imports read_data and create_graph| Plot
-    QPlots -->|read per-run qvalue.dat or per-residue tables| Results
+    QPlots -->|read mutant qvalue.dat or per-residue tables| Results
+    QPlots -->|plot_qvalues.py reads WT qvalue.dat| WTReplicates
     QPlots -->|write overall Q comparisons and default per-residue comparisons| QFigures
     WTInputs -->|preparation config references| Top
     WTInputs -->|NAMD configs reference| Params
