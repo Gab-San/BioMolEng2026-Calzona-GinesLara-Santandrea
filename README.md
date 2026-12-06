@@ -42,9 +42,14 @@ Use `bash ./scripts/pipeline.sh -w` to run only the wild-type simulation. This r
 From `pipeline/`, run `bash ./scripts/pipeline.sh -m -k 1 -r 3` to bring the first listed mutation to three 1 ns runs. Add `-l` for 10 ns, and combine it with `-g` to use the 10 ns GPU configuration.
 Only postprocessed folders for the selected duration count toward `-r`. New runs continue after the highest suffix in the simulated and postprocessed folders for that duration.
 Simulations and analyses are stored in `pipeline/output/simulated/{1_ns,10_ns}/` and `pipeline/output/postprocessed/{1_ns,10_ns}/`. Both durations reuse available ionized inputs from `pipeline/output/preprocessed/`.
+
+Add `-t` to write a report for each newly scheduled run at `pipeline/output/timing/<length>/<mutation>/timing.txt`. The duration and replicate suffixes match the simulation folder, for example `10_ns/WT_1/timing.txt`. Each stage reports elapsed wall time and average and peak usage for its process group. CPU usage is expressed in logical cores, GPU usage in equivalent fully busy GPUs, and memory in MiB. Percentages use the host's logical CPU count and physical RAM, and the total GPU count and VRAM reported by NVIDIA. Host resources are sampled about every 0.25 s and GPU resources about every 1 s. RAM sums resident memory across the stage's processes, which can count shared pages more than once. GPU and VRAM show `N/A` when compatible `nvidia-smi pmon` data is unavailable.
+
 The original inputs and logs for the migrated 10 ns wild-type runs are preserved under `pipeline/output/postprocessed/10_ns/wt-gpu-10ns-8-replicates/`.
 
-`eda/plot_qvalues.py` compares 1 ns mutant runs against the 10 ns wild-type reference. Pass `-l` to compare 10 ns mutant runs instead. `eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory. Pass mutation names or omit them to select all mutations. The script uses the final quarter of saved frames and gives each run with finite Q equal weight for that residue.
+`eda/plot_qvalues.py` compares overall Q run means over the final quarter of saved frames. The boxplot outlier rule and WT reference band use two sample standard deviations across runs. Both `--wt-duration {1,10}` and `--mutant-duration {1,10}` are required. Pass mutation names in plot order or omit them to plot all available mutants. Use `--multiple-runs-only` to plot boxes only for variants with at least two usable run means.
+
+`eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory. Pass mutation names or omit them to select all mutations. The script uses the final quarter of saved frames and gives each run with finite Q equal weight for that residue.
 
 We present here a step by step guide on what we did.
 

@@ -2,7 +2,7 @@
 
 if [[ ${1-} == --help ]]; then
     cat <<'EOF'
-Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-j COUNT] [-p THREADS] [-g] [-l] [-m] [-w]
+Usage: bash ./scripts/pipeline.sh [-k COUNT] [-r COUNT] [-j COUNT] [-p THREADS] [-g] [-l] [-m] [-w] [-t]
 Run from the pipeline/ directory.
   -k COUNT    Process up to COUNT mutation entries (default: 15).
   -r COUNT    Bring each selected mutation to COUNT total runs (default: 1).
@@ -12,6 +12,7 @@ Run from the pipeline/ directory.
   -l          Run 10 ns simulations (default: 1 ns).
   -m          Skip the position scan and use sorted_positions.txt.
   -w          Run ONLY the wildtype simulation.
+  -t          Report elapsed time and resource usage for each new run.
   --help      Show this help and exit.
 EOF
     exit 0
@@ -25,9 +26,10 @@ processors=2
 gpu=0
 manual_positions=0
 wildtype=0
+timing=0
 export PIPELINE_DURATION=1_ns
 
-while getopts ":k:r:j:p:glmw" option; do
+while getopts ":k:r:j:p:glmwt" option; do
     case "$option" in
         k) k=$OPTARG ;;
         r) repetitions=$OPTARG ;;
@@ -37,6 +39,7 @@ while getopts ":k:r:j:p:glmw" option; do
         l) PIPELINE_DURATION=10_ns ;;
         m) manual_positions=1 ;;
         w) wildtype=1 ;;
+        t) timing=1 ;;
         :) echo "Option -$OPTARG needs a value." >&2; exit 1 ;;
         \?) echo "Unknown option: -$OPTARG" >&2; exit 1 ;;
     esac
@@ -64,7 +67,7 @@ else
 fi
 
 run_mutation_stages() {
-    local run="${PIPELINE_MUTATION}$1" prepared
+    local run="${PIPELINE_MUTATION}$1" prepared report
     prepared="output/preprocessed/$run/cof_ionized"
     if [[ ! -s $prepared.psf || ! -s $prepared.pdb ]]; then
         if [[ $wildtype -eq 1 ]]; then
@@ -75,8 +78,16 @@ run_mutation_stages() {
         fi
         bash scripts/preprocess.sh "$k" "$1" || return 1
     fi
-    bash scripts/simulate.sh "$k" "$processors" "$gpu" "$1" || return 1
-    bash scripts/postprocess.sh "$k" "$1"
+    local -a profiler=()
+    if (( timing )); then
+        report="output/timing/$PIPELINE_DURATION/$run/timing.txt"
+        mkdir -p "${report%/*}" || return 1
+        printf 'Pipeline timing report\nRun                 %s\nSimulation length   %s\n' \
+            "$run" "${PIPELINE_DURATION/_/ }" > "$report" || return 1
+        profiler=(python3 scripts/time_stage.py "$report")
+    fi
+    "${profiler[@]}" bash scripts/simulate.sh "$k" "$processors" "$gpu" "$1" || return 1
+    "${profiler[@]}" bash scripts/postprocess.sh "$k" "$1"
 }
 wait_for_runs() {
     local pid failed=0

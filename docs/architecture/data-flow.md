@@ -56,6 +56,12 @@ flowchart TD
     Analyze --> Residues[/"output/postprocessed/DURATION/RUN/analysis/qvalue_per_residue/residue_*.dat"/]
     Data --> Plot("Plot with Poetry and common/plot.py")
     Plot --> Plots[/"output/postprocessed/DURATION/RUN/plots/"/]
+    Sim -->|with -t, simulation process group| Measure("Measure stage wall time and average and peak CPU, GPU, RAM and VRAM")
+    Analyze -->|with -t, postprocessing process group| Measure
+    Plot -->|with -t, same postprocessing process group| Measure
+    Measure -->|one section per executed stage| TimingReport[/"output/timing/DURATION/RUN/timing.txt"/]
+    Data -->|qvalue.dat from separately selected WT and mutant durations| OverallQ("Average finite Q from the final quarter of each run and summarize the run means")
+    OverallQ -->|optionally restrict boxes to variants with multiple usable runs| OverallQFigure[/"Overall Q boxplot PNG with WT mean and 2 sample SD band when defined"/]
     Residues --> QPlot("Select finite Q from the final quarter of each run, then average run means by mutation in comparisons")
     QPlot --> QFigures[/"Per-residue Q plot PNG"/]
     Residues -->|WT runs for selected durations| WorstQ("Select the ten residues with lowest mean WT Q")
@@ -66,4 +72,4 @@ flowchart TD
 
 Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` unless they start with `common/`, which is relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.
 
-[Position scanning](../../pipeline/scripts/position_scan.sh) sorts on the second column in ascending numeric order. [Postprocessing](../../pipeline/scripts/postprocess.sh) passes only the top-level `analysis/*.dat` files to the pipeline plotter. The per-residue tables are also available to the separate [exploratory plotting script](../../eda/plot_per_residue_q_stats.py).
+[Position scanning](../../pipeline/scripts/position_scan.sh) sorts on the second column in ascending numeric order. [Postprocessing](../../pipeline/scripts/postprocess.sh) passes only the top-level `analysis/*.dat` files to the pipeline plotter. The [overall Q](../../eda/plot_qvalues.py) and [per-residue Q](../../eda/plot_per_residue_q_stats.py) plots also run as standalone exploratory analyses.

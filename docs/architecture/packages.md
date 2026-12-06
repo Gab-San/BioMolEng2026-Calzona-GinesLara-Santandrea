@@ -13,6 +13,7 @@ flowchart LR
             Prep["preprocess.sh"]
             Sim["simulate.sh"]
             Post["postprocess.sh"]
+            Timing["time_stage.py"]
             Explore["plot_promising_positions.py"]
         end
         Inputs["amino_acid_codes.txt, repaired PDB and sorted_positions.txt"]
@@ -21,6 +22,7 @@ flowchart LR
         Conf["CPU and GPU configs for 1_ns and 10_ns"]
         Results[/"output/ stage artifacts"/]
         DurationResults[/"output/simulated/ and output/postprocessed/ split into 1_ns and 10_ns"/]
+        TimingResults[/"output/timing/DURATION/RUN/timing.txt"/]
     end
     subgraph Common["common/"]
         Pdb["1COF.pdb"]
@@ -45,8 +47,13 @@ flowchart LR
     Entry -->|calls| Select
     Entry -->|calls for mutants| Model
     Entry -->|calls| Prep
-    Entry -->|calls| Sim
-    Entry -->|calls| Post
+    Entry -->|calls directly without -t| Sim
+    Entry -->|calls directly without -t| Post
+    Entry -->|calls with -t| Timing
+    Timing -->|wraps| Sim
+    Timing -->|wraps| Post
+    Entry -->|initializes with -t| TimingResults
+    Timing -->|appends stage measurements| TimingResults
     Entry -->|reads or replaces sorted_positions.txt| Inputs
     Entry -->|counts postprocessed runs and finds the next suffix for the selected duration| DurationResults
     Select -->|reads original PDB for repair| Pdb
@@ -68,7 +75,7 @@ flowchart LR
     Explore -->|reads WT RMSF by duration and writes 10 ns RMSF figures| DurationResults
     Explore -->|writes shared scores plot and 1 ns RMSF figures| Results
     Explore -->|imports read_data and create_graph| Plot
-    QPlots -->|read per-residue mutant and WT Q by duration, and overall WT Q from 10_ns| DurationResults
+    QPlots -->|read overall and per-residue Q tables by duration, with independent WT and mutant durations for overall Q| DurationResults
     QPlots -->|write overall Q comparisons and default per-residue comparisons| QFigures
     WorstQ -->|imports run discovery and per-residue averaging from plot_per_residue_q_stats.py| QPlots
     WTInputs -->|preparation config references| Top
@@ -76,5 +83,7 @@ flowchart LR
 ```
 
 Subgraphs show repository containment. Labelled arrows show script calls, configuration references, or file access. The `output/` node represents generated artifacts.
+
+[Overall Q plotting](../../eda/plot_qvalues.py) uses the mutation-name parser from [per-residue Q plotting](../../eda/plot_per_residue_q_stats.py) to group replicate runs.
 
 [The automated wild-type branch](../../pipeline/scripts/pipeline.sh) copies the repaired PDB when shared prepared inputs are missing. The [simulation wrapper](../../pipeline/scripts/simulate.sh) launches NAMD from the duration-specific run directory and supplies the absolute force-field parameter path. The [standalone wild-type preparation](../../wt/cof.pgn) and [NAMD configuration](../../wt/eq_min.conf) declare their own force-field references.

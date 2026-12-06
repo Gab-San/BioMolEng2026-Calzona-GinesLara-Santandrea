@@ -19,6 +19,24 @@ The saved 1 ns and 10 ns results have \(n_1=2003\) and \(n_{10}=20003\), giving 
 Each contributing run receives equal weight, even if the number of finite frames differs. If \(R_{i,m,l}\) is empty, the mean is undefined and the residue is omitted for that mutation and duration.
 \medskip\noindent Implementation \texttt{eda/plot\_per\_residue\_q\_stats.py}.
 \clearpage
+\section*{Overall Q across replicate runs}
+The observation \(q_{m,l}^{(r,f^{(k)})}\) is the overall Q in the \(k\)-th saved row of run \(r\)'s \texttt{analysis/qvalue.dat}. It has no residue index.
+Using the start index \(k_0\) defined on page 1, keep the frame indices
+\[ K_{m,l}^{(r)}=\{k\in\{k_0,\ldots,n_l\}\mid q_{m,l}^{(r,f^{(k)})}\text{ is finite}\}. \]
+For each run \(r\in R_{m,l}\) with \(|K_{m,l}^{(r)}|>0\), its overall mean is
+\[ \boxed{q_{m,l}^{(r)}=\frac{1}{|K_{m,l}^{(r)}|}\sum_{k\in K_{m,l}^{(r)}}q_{m,l}^{(r,f^{(k)})}}. \]
+Let \(A_{m,l}=\{r\in R_{m,l}\mid |K_{m,l}^{(r)}|>0\}\) be the contributing runs for overall Q. For at least one run, the empirical mean is \(\overline{q_{m,l}}\). The sample standard deviation \(\sigma_{m,l}\) requires at least two runs.
+\[ \overline{q_{m,l}}=\frac{1}{|A_{m,l}|}\sum_{r\in A_{m,l}}q_{m,l}^{(r)},\qquad
+   \sigma_{m,l}=\sqrt{\frac{1}{|A_{m,l}|-1}\sum_{r\in A_{m,l}}\bigl(q_{m,l}^{(r)}-\overline{q_{m,l}}\bigr)^2}. \]
+Each box uses one observation \(q_{m,l}^{(r)}\) per contributing run. Its lower and upper edges are the 25th and 75th percentiles. The solid line is the median and the dotted line is \(\overline{q_{m,l}}\).
+The whiskers end at the minimum and maximum observations within the closed interval
+\[ [\overline{q_{m,l}}-2\sigma_{m,l},\;\overline{q_{m,l}}+2\sigma_{m,l}]. \]
+Observations outside that interval are plotted individually as outliers. The percentiles and mean use all contributing runs, including those plotted as outliers. For a single contributing run, the box and whiskers coincide at its run mean.
+
+Select the WT and mutant durations independently with \texttt{--wt-duration} and \texttt{--mutant-duration}. For the selected WT duration the horizontal dotted line is \(\overline{q_{\mathrm{WT},l}}\). With at least two WT runs, the shaded band is \(\overline{q_{\mathrm{WT},l}}\pm 2\sigma_{\mathrm{WT},l}\).
+
+\medskip\noindent Implementation \texttt{eda/plot\_qvalues.py}.
+\clearpage
 \section*{Amino-acid families and 1 ns Q changes}
 Classify each introduced amino acid by its side chain.\footnote{\href{https://chemed.chem.purdue.edu/genchem/topicreview/bp/1biochem/amino2.html}{Purdue Chemistry, The Amino Acids}.}
 \begin{center}

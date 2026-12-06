@@ -1,65 +1,161 @@
-from argparse import ArgumentParser
+#!/usr/bin/env python3
+
+import argparse
+from collections import defaultdict
 from pathlib import Path
-import re
+
 import matplotlib.pyplot as plt
 import numpy as np
-parser = ArgumentParser()
-parser.add_argument("mutations", nargs="*", help="Mutation folders to plot in the given order")
-parser.add_argument("-l", action="store_true", help="Compare 10 ns mutants (default: 1 ns mutants)")
-args = parser.parse_args()
-requested = args.mutations
-eda = Path(__file__).resolve().parent
-postprocessed = eda.parent / "pipeline/output/postprocessed"
-wt_source = postprocessed / "10_ns"
-source = wt_source if args.l else postprocessed / "1_ns"
-wt_run = re.compile(r"WT(?:_[1-9][0-9]*)?")
-run_suffix = re.compile(r"_[1-9][0-9]*$")
-wt_replicates = sorted(path for path in wt_source.iterdir()
-                       if wt_run.fullmatch(path.name) and (path / "analysis/qvalue.dat").is_file())
-mutant_runs = sorted((path for path in source.iterdir()
-                      if not wt_run.fullmatch(path.name) and (path / "analysis/qvalue.dat").is_file()),
-                     key=lambda path: (path.name.count("_"), path.name))
-variants = wt_replicates + mutant_runs
-if requested:
-    available = {run_suffix.sub("", path.name) for path in variants}
-    if missing := set(requested) - available:
-        parser.error("Unknown mutation folders: " + ", ".join(sorted(missing)))
-    variants = [path for path in variants if run_suffix.sub("", path.name) in requested or wt_run.fullmatch(path.name)]
-labels, samples = [run_suffix.sub("", path.name) for path in variants], []
-wt_window_ps, mutant_window_ps = 2500, 2500 if args.l else 250
-for variant in variants:
-    is_wt = wt_run.fullmatch(variant.name)
-    time, q = np.loadtxt(variant / "analysis/qvalue.dat", skiprows=1, usecols=(0, 1), unpack=True)
-    # Legacy pipeline tables used 10 ps per frame for trajectories saved every 0.5 ps.
-    if time.size > 1 and np.allclose(np.diff(time), 10.0):
-        time *= 0.5 / 10.0
-    window_ps = wt_window_ps if is_wt else mutant_window_ps
-    samples.append(q[time >= time.max() - window_ps])
-wt_means = [
-    sample.mean() for label, sample in zip(labels, samples)
-    if wt_run.fullmatch(label)
-]
-if not wt_means:
-    raise ValueError("No WT runs found for the Q-value reference.")
-wt_mean = np.mean(wt_means)
-wt_band = 2 * np.std(wt_means)
-by_label = {}
-for label, sample in zip(labels, samples):
-    by_label.setdefault(label, []).append(sample.mean())
-labels = requested or [label for label in by_label if label != "WT"]
-fig, ax = plt.subplots(figsize=(max(8, 0.53 * len(labels)), 5.5), layout="none")
-ax.plot(labels, [np.mean(by_label[label]) for label in labels], "ko")
-ax.axhspan(wt_mean - wt_band, wt_mean + wt_band, color="tab:blue", alpha=0.2, label="WT mean ± 2 SD")
-ax.axhline(wt_mean, color="tab:blue", linestyle="--", label="WT mean")
-ax.set(xlabel="Mutation", ylabel="Mean Q value",
-       title=f"Mean Q over the final {wt_window_ps} ps for WT and {mutant_window_ps} ps for mutants")
-ax.tick_params(axis="x", labelrotation=90)
-ax.legend()
-# Measure the rotated labels before asking constrained layout to fit them.
-fig.draw_without_rendering()
-label_height = max((tick.get_window_extent().height for tick in ax.get_xticklabels()), default=0) / fig.dpi
-fig.set_figheight(max(fig.get_figheight(), 4 + label_height))
-fig.set_layout_engine("constrained")
-(eda / "output").mkdir(exist_ok=True)
-filename = f"qvalue_boxplots{'_10_ns' if args.l else ''}{'_selected' if requested else ''}.png"
-fig.savefig(eda / "output" / filename, dpi=180)
+
+from plot_per_residue_q_stats import mutation_name
+
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+Q_FILE = Path("analysis/qvalue.dat")
+
+
+def parse_arguments():
+    parser = argparse.ArgumentParser(description="Compare final-quarter overall Q across replicate runs.")
+    parser.add_argument("mutations", nargs="*", metavar="MUTATION",
+                        help="Mutation names in plot order (default: all available mutants)")
+    parser.add_argument("--wt-duration", type=int, choices=(1, 10), required=True,
+                        help="WT simulation duration in ns")
+    parser.add_argument("--mutant-duration", type=int, choices=(1, 10), required=True,
+                        help="Mutant simulation duration in ns")
+    parser.add_argument("--multiple-runs-only", action="store_true",
+                        help="Plot only variants with at least two finite final-quarter run means")
+    parser.add_argument("--postprocessed-dir", type=Path,
+                        default=SCRIPT_DIR.parent / "pipeline/output/postprocessed",
+                        help="Directory containing the 1_ns and 10_ns results")
+    parser.add_argument("--output-dir", type=Path, default=SCRIPT_DIR / "output",
+                        help="Output directory (default: eda/output)")
+    args = parser.parse_intermixed_args()
+    args.mutations = list(dict.fromkeys(args.mutations))
+    return args
+
+
+def get_runs_by_mutation(directory, *, wild_type):
+    runs = defaultdict(list)
+    for path in sorted(directory.iterdir(), key=lambda path: (path.name.count("_"), path.name)):
+        mutation = mutation_name(path.name)
+        if (mutation == "WT") == wild_type and (path / Q_FILE).is_file():
+            runs[mutation].append(path / Q_FILE)
+    return runs
+
+
+def read_run_mean(path):
+    with path.open() as file:
+        header = file.readline().split("\t")
+        if len(header) < 2 or header[1].strip() != "Q":
+            raise ValueError(f"Expected Q in the second column of {path}")
+        q_values = np.genfromtxt(
+            file, delimiter="\t", usecols=(1,), missing_values=("NA", ""),
+            filling_values=np.nan, loose=False, ndmin=1,
+        )
+    tail = q_values[3 * q_values.size // 4:]
+    finite = tail[np.isfinite(tail)]
+    return float(finite.mean()) if finite.size else None
+
+
+def load_run_means(mutation, paths, *, required=True):
+    run_means = []
+    for path in paths:
+        run_mean = read_run_mean(path)
+        if run_mean is not None:
+            run_means.append(run_mean)
+    if required and not run_means:
+        raise ValueError(f"No finite overall Q values in the final quarter for {mutation}")
+    return np.array(run_means)
+
+
+def two_sigma_band(run_means):
+    return 2 * run_means.std(ddof=1) if run_means.size > 1 else None
+
+
+def boxplot_stats(mutation, run_means):
+    mean = run_means.mean()
+    band = two_sigma_band(run_means)
+    inliers = np.ones(run_means.size, dtype=bool)
+    if band is not None:
+        inliers = np.abs(run_means - mean) <= band
+    q1, median, q3 = np.percentile(run_means, (25, 50, 75))
+    return {
+        "label": mutation, "mean": mean, "med": median, "q1": q1, "q3": q3,
+        "whislo": run_means[inliers].min(), "whishi": run_means[inliers].max(),
+        "fliers": run_means[~inliers],
+    }
+
+
+def plot_boxplots(run_means_by_mutation, wt_run_means, wt_duration, mutant_duration):
+    stats = [boxplot_stats(mutation, means) for mutation, means in run_means_by_mutation.items()]
+    fig, ax = plt.subplots(figsize=(max(8, 0.53 * len(stats)), 5.5), layout="none")
+    ax.bxp(
+        stats, showmeans=True, meanline=True,
+        meanprops={"linestyle": ":", "color": "tab:orange"},
+        medianprops={"linestyle": "-", "color": "black"},
+    )
+    wt_mean = wt_run_means.mean()
+    wt_band = two_sigma_band(wt_run_means)
+    if wt_band is not None:
+        ax.axhspan(wt_mean - wt_band, wt_mean + wt_band, color="tab:blue", alpha=0.2,
+                   label="WT mean ± 2 sample SD")
+    ax.axhline(wt_mean, color="tab:blue", linestyle=":", linewidth=2.5, label="WT mean")
+    ax.set(
+        xlabel="Mutation", ylabel="Mean Q value",
+        title=f"Final-quarter overall Q by run (WT {wt_duration} ns, mutants {mutant_duration} ns)",
+    )
+    ax.tick_params(axis="x", labelrotation=90)
+    ax.legend()
+
+    # Allow tall mutation labels below the plot while keeping room for its data.
+    fig.draw_without_rendering()
+    label_height = max(tick.get_window_extent().height for tick in ax.get_xticklabels()) / fig.dpi
+    fig.set_figheight(max(fig.get_figheight(), 4 + label_height))
+    fig.set_layout_engine("constrained")
+    return fig
+
+
+def main():
+    args = parse_arguments()
+    wt_dir = args.postprocessed_dir / f"{args.wt_duration}_ns"
+    wt_runs = get_runs_by_mutation(wt_dir, wild_type=True)
+    if "WT" not in wt_runs:
+        raise FileNotFoundError(f"No WT {Q_FILE} files in {wt_dir}")
+    wt_run_means = load_run_means("WT", wt_runs["WT"])
+
+    mutant_dir = args.postprocessed_dir / f"{args.mutant_duration}_ns"
+    mutant_runs = get_runs_by_mutation(mutant_dir, wild_type=False)
+    mutations = args.mutations or list(mutant_runs)
+    missing = [name for name in mutations if name != "WT" and name not in mutant_runs]
+    if missing:
+        raise FileNotFoundError(f"No {Q_FILE} files for {', '.join(missing)} in {mutant_dir}")
+    if not mutations:
+        raise FileNotFoundError(f"No mutant {Q_FILE} files in {mutant_dir}")
+
+    run_means_by_mutation = {
+        name: wt_run_means if name == "WT" else load_run_means(
+            name, mutant_runs[name], required=not args.multiple_runs_only,
+        )
+        for name in mutations
+    }
+    if args.multiple_runs_only:
+        run_means_by_mutation = {
+            name: means for name, means in run_means_by_mutation.items() if means.size >= 2
+        }
+        if not run_means_by_mutation:
+            raise ValueError("No selected variants have at least two usable runs at the requested durations")
+    fig = plot_boxplots(run_means_by_mutation, wt_run_means, args.wt_duration, args.mutant_duration)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    selection = "_selected" if args.mutations else ""
+    replication = "_multiple_runs" if args.multiple_runs_only else ""
+    filename = f"qvalue_boxplots_wt_{args.wt_duration}_ns_mutants_{args.mutant_duration}_ns{selection}{replication}.png"
+    plot_path = args.output_dir / filename
+    try:
+        fig.savefig(plot_path, dpi=180)
+    finally:
+        plt.close(fig)
+    print(f"Saved plot: {plot_path}")
+
+
+if __name__ == "__main__":
+    main()
