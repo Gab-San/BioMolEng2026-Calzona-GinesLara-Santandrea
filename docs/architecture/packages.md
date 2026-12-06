@@ -32,6 +32,7 @@ flowchart LR
     end
     subgraph Eda["eda/"]
         QPlots["plot_qvalues.py and plot_per_residue_q_stats.py"]
+        WorstQ["worst_q_value_residues.py"]
         QFigures[/"output/ exploratory Q plots"/]
     end
     subgraph WT["wt/"]
@@ -67,8 +68,9 @@ flowchart LR
     Explore -->|reads WT RMSF by duration and writes 10 ns RMSF figures| DurationResults
     Explore -->|writes shared scores plot and 1 ns RMSF figures| Results
     Explore -->|imports read_data and create_graph| Plot
-    QPlots -->|read mutant Q tables by duration and overall WT Q from 10_ns| DurationResults
+    QPlots -->|read per-residue mutant and WT Q by duration, and overall WT Q from 10_ns| DurationResults
     QPlots -->|write overall Q comparisons and default per-residue comparisons| QFigures
+    WorstQ -->|imports run discovery and per-residue averaging from plot_per_residue_q_stats.py| QPlots
     WTInputs -->|preparation config references| Top
     WTInputs -->|NAMD configs reference| Params
 ```

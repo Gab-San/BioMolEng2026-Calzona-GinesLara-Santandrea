@@ -44,7 +44,7 @@ Only postprocessed folders for the selected duration count toward `-r`. New runs
 Simulations and analyses are stored in `pipeline/output/simulated/{1_ns,10_ns}/` and `pipeline/output/postprocessed/{1_ns,10_ns}/`. Both durations reuse available ionized inputs from `pipeline/output/preprocessed/`.
 The original inputs and logs for the migrated 10 ns wild-type runs are preserved under `pipeline/output/postprocessed/10_ns/wt-gpu-10ns-8-replicates/`.
 
-`eda/plot_qvalues.py` compares 1 ns mutant runs against the 10 ns wild-type reference. Pass `-l` to compare 10 ns mutant runs instead. `eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory.
+`eda/plot_qvalues.py` compares 1 ns mutant runs against the 10 ns wild-type reference. Pass `-l` to compare 10 ns mutant runs instead. `eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory. Pass mutation names or omit them to select all mutations. The script uses the final quarter of saved frames and gives each run with finite Q equal weight for that residue.
 
 We present here a step by step guide on what we did.
 

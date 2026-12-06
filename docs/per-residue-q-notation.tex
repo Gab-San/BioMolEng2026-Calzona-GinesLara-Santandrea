@@ -1,0 +1,20 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=26mm]{geometry}
+\usepackage{amsmath}
+\begin{document}
+\begin{center}\LARGE Per-residue Q across replicate runs\end{center}
+\section*{Indices and observations}
+Let \(l\in\{1,10\}\) denote the simulation duration in ns, \(m\) denote wild type (WT), a single-point mutant, or a multiple-point mutant, and \(i\) denote the residue position.
+Write \(r_{m,l}^{(j)}=(f^{(1)},\ldots,f^{(n_l)})\) for the \(j\)-th run's ordered sequence of saved frames and \(R_{m,l}=\{r_{m,l}^{(j)}\}_j\) for the set of runs.
+The value \(q_{i,m,l}^{(r,f^{(k)})}\) is the Q observation for residue \(i\) in the \(k\)-th saved frame of run \(r\).
+\section*{Frame selection}
+The final-quarter slice starts at \(k_0=\lfloor 0.75n_l\rfloor+1\) and contains \(N_l=n_l-\lfloor 0.75n_l\rfloor\) saved frames before filtering.
+\[ K_{i,m,l}^{(r)}=\{k\in\{k_0,\ldots,n_l\}\mid q_{i,m,l}^{(r,f^{(k)})}\text{ is finite}\}. \]
+The saved 1 ns and 10 ns results have \(n_1=2003\) and \(n_{10}=20003\), giving \(N_1=501\) and \(N_{10}=5001\).
+\section*{Averaging across runs}
+\[ R_{i,m,l}=\{r\in R_{m,l}\mid |K_{i,m,l}^{(r)}|>0\}. \]
+\[ \overline{q_{i,m,l}^{(r)}}=\frac{1}{|K_{i,m,l}^{(r)}|}\sum_{k\in K_{i,m,l}^{(r)}}q_{i,m,l}^{(r,f^{(k)})},\qquad r\in R_{i,m,l}. \]
+\[ \boxed{\overline{q_{i,m,l}}=\frac{1}{|R_{i,m,l}|}\sum_{r\in R_{i,m,l}}\overline{q_{i,m,l}^{(r)}}} \qquad (|R_{i,m,l}|>0). \]
+Each contributing run receives equal weight, even if the number of finite frames differs. If \(R_{i,m,l}\) is empty, the mean is undefined and the residue is omitted for that mutation and duration.
+\medskip\noindent Implementation \texttt{eda/plot\_per\_residue\_q\_stats.py}.
+\end{document}
