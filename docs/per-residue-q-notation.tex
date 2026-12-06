@@ -1,6 +1,7 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=26mm]{geometry}
 \usepackage{amsmath}
+\usepackage{hyperref}
 \begin{document}
 \begin{center}\LARGE Per-residue Q across replicate runs\end{center}
 \section*{Indices and observations}
@@ -17,4 +18,57 @@ The saved 1 ns and 10 ns results have \(n_1=2003\) and \(n_{10}=20003\), giving 
 \[ \boxed{\overline{q_{i,m,l}}=\frac{1}{|R_{i,m,l}|}\sum_{r\in R_{i,m,l}}\overline{q_{i,m,l}^{(r)}}} \qquad (|R_{i,m,l}|>0). \]
 Each contributing run receives equal weight, even if the number of finite frames differs. If \(R_{i,m,l}\) is empty, the mean is undefined and the residue is omitted for that mutation and duration.
 \medskip\noindent Implementation \texttt{eda/plot\_per\_residue\_q\_stats.py}.
+\clearpage
+\section*{Amino-acid families and 1 ns Q changes}
+Classify each introduced amino acid by its side chain.\footnote{\href{https://chemed.chem.purdue.edu/genchem/topicreview/bp/1biochem/amino2.html}{Purdue Chemistry, The Amino Acids}.}
+\begin{center}
+\begin{tabular}{ll}
+Hydrophobic (nonpolar) & A, F, G, I, L, M, P, V, W \\
+Hydrophilic (polar uncharged) & C, N, Q, S, T, Y \\
+Acidic & D, E \\
+Basic & H, K, R
+\end{tabular}
+\end{center}
+Let \(c(m)\) be the class shared by all introduced amino acids in mutant \(m\), or \(\mathrm{mixed}\) if they span multiple classes. For each label \(c\), including \(\mathrm{mixed}\), define
+\[ M_c=\{m\ne\mathrm{WT}\mid c(m)=c\},\qquad \mathcal M=\{M_c\}_c. \]
+For each of the ten residues \(i\) with the lowest defined 1 ns WT mean Q, the change for mutant \(m\) is
+\[ \Delta\overline{q_{i,m,1}}=\overline{q_{i,m,1}}-\overline{q_{i,\mathrm{WT},1}}. \]
+For each family \(M\), retain mutants with a contributing 1 ns run for residue \(i\), then consider all families with at least one such mutant.
+\[ M'_{i,1}(M)=\{m\in M\mid |R_{i,m,1}|>0\},\qquad
+   \mathcal M'_{i,1}=\{M\in\mathcal M\mid |M'_{i,1}(M)|>0\}. \]
+The set of winning families is
+\[ \boxed{\mathcal M^*_{i,1}=\operatorname*{arg\,max}_{M\in\mathcal M'_{i,1}}
+   \left[\frac{1}{|M'_{i,1}(M)|}\sum_{m\in M'_{i,1}(M)}\Delta\overline{q_{i,m,1}}\right]}. \]
+Each eligible mutant receives equal weight. All tied winners are reported, even if the maximum mean change is negative. An empty \(\mathcal M'_{i,1}\) yields no winner.
+
+\medskip\noindent Implementation \texttt{eda/worst\_q\_value\_residues.py}.
+\clearpage
+\section*{Structural regions and 1 ns Q changes}
+The residue intervals below are inclusive and come from Figure 1B on p.~366 of \texttt{references/Yeast Cofilin.pdf}.
+\begin{center}
+\begin{tabular}{ll}
+Helices & \(\alpha_1\) 10--21, \(\alpha_2\) 50--55, \(\alpha_3\) 95--111, \(\alpha_4\) 129--137 \\
+Strands & \(\beta_1\) 7--9, \(\beta_2\) 27--33, \(\beta_3\) 38--45 \\
+        & \(\beta_4\) 63--73, \(\beta_5\) 78--89, \(\beta_6\) 117--121 \\
+Reverse turn III & 33--36 \\
+Open reverse turn I & 58--61 \\
+Reverse turn I & 90--93
+\end{tabular}
+\end{center}
+Let \(g(p)\) be the structural label for residue position \(p\). At the shared boundary \(p=33\), use \(g(33)=\beta_2\). For positions outside the listed regions, use \(g(p)=\mathrm{rest}\).
+Let \(S(m)\) be the set of substitution sites of mutant \(m\), and define its structural group by
+\[ c_{\mathrm{region}}(m)=
+   \begin{cases}g_0,&\{g(p):p\in S(m)\}=\{g_0\},\\ \mathrm{mixed},&|\{g(p):p\in S(m)\}|>1.\end{cases} \]
+Use \(c_{\mathrm{region}}\) in place of \(c\) in \(M_c\). The same residue-specific eligibility rule, mean \(\Delta\overline{q_{i,m,1}}\), and set of maximizers apply to the ten lowest-Q 1 ns WT residues.
+In \texttt{eda/worst\_q\_value\_residues.py}, select \texttt{--group-by region} for structural groups or \texttt{--group-by class} for the default amino-acid families.
+
+\subsection*{Neighbouring regions}
+The unordered pairs of neighbouring \(\beta\)-strands are
+\[ \mathcal B=\bigl\{\{\beta_5,\beta_6\},\{\beta_4,\beta_5\},\{\beta_2,\beta_4\},
+   \{\beta_2,\beta_3\},\{\beta_1,\beta_3\}\bigr\}. \]
+For residue \(i\) and a reported winning group \(c\), the \texttt{Neighbouring} column is defined by
+\[ \mathrm{Neighbouring}(i,c)=\mathrm{Yes}
+   \quad\Longleftrightarrow\quad g(i)=c \;\text{ or }\; \{g(i),c\}\in\mathcal B. \]
+Otherwise the column is \(\mathrm{No}\), including for a mixed group or when there is no winner. A residue labelled \(\mathrm{rest}\) and a winning group of \(\mathrm{rest}\) satisfy the same-label rule.
+For example, \(g(i)=\beta_5\) and \(c=\beta_6\) yield \(\mathrm{Yes}\).
 \end{document}

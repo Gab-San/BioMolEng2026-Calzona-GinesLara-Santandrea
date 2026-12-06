@@ -58,7 +58,10 @@ flowchart TD
     Plot --> Plots[/"output/postprocessed/DURATION/RUN/plots/"/]
     Residues --> QPlot("Select finite Q from the final quarter of each run, then average run means by mutation in comparisons")
     QPlot --> QFigures[/"Per-residue Q plot PNG"/]
-    Residues -->|WT runs at 1 ns and 10 ns| WorstQ("Print the ten residues with lowest mean Q for each duration")
+    Residues -->|WT runs for selected durations| WorstQ("Select the ten residues with lowest mean WT Q")
+    WorstQ -->|WT mode| WTRankings("Print the rankings for 1 ns and 10 ns")
+    WorstQ -->|grouped mode, selected residues at 1 ns| Families("Print the group with the largest mean Q change at each residue and flag neighbouring regions in region mode")
+    Residues -->|mutant runs at 1 ns| Families
 ```
 
 Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` unless they start with `common/`, which is relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.
