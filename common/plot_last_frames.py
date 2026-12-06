@@ -177,9 +177,6 @@ def parse_args():
     if args.labels is not None and not args.compare:
         parser.error("--labels requires --compare.")
 
-    if args.compare and len(args.files) < 2:
-        parser.error("--compare requires at least two input files.")
-
     if args.labels is not None and len(args.labels) != len(args.files):
         parser.error("Provide exactly one --labels value per input file.")
 
