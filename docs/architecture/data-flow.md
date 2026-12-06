@@ -62,8 +62,9 @@ flowchart TD
     Measure -->|one section per executed stage| TimingReport[/"output/timing/DURATION/RUN/timing.txt"/]
     Data -->|qvalue.dat from separately selected WT and mutant durations| OverallQ("Average finite Q from the final quarter of each run and summarize the run means")
     OverallQ -->|optionally restrict boxes to variants with multiple usable runs| OverallQFigure[/"Overall Q boxplot PNG with WT mean and 2 sample SD band when defined"/]
-    Residues --> QPlot("Select finite Q from the final quarter of each run, then average run means by mutation in comparisons")
-    QPlot --> QFigures[/"Per-residue Q plot PNG"/]
+    Residues --> QPlot("Average finite per-residue Q from the final quarter of each run")
+    QPlot -->|1 ns means across runs, grouped by class or region, with WT in each facet| QFigures[/"Per-residue Q plot PNG"/]
+    QPlot -->|10 ns WT and DA18E distributions of run means for each residue| QFigures
     Residues -->|WT runs for selected durations| WorstQ("Select the ten residues with lowest mean WT Q")
     WorstQ -->|WT mode| WTRankings("Print the rankings for 1 ns and 10 ns")
     WorstQ -->|grouped mode, selected residues at 1 ns| Families("Print the group with the largest mean Q change at each residue and flag neighbouring regions in region mode")

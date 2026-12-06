@@ -49,7 +49,7 @@ The original inputs and logs for the migrated 10 ns wild-type runs are preserved
 
 `eda/plot_qvalues.py` compares overall Q run means over the final quarter of saved frames. The boxplot outlier rule and WT reference band use two sample standard deviations across runs. Both `--wt-duration {1,10}` and `--mutant-duration {1,10}` are required. Pass mutation names in plot order or omit them to plot all available mutants. Use `--multiple-runs-only` to plot boxes only for variants with at least two usable run means.
 
-`eda/plot_per_residue_q_stats.py` uses the 1 ns results by default and accepts `-l` for 10 ns results or `--postprocessed-dir` to specify another directory. Pass mutation names or omit them to select all mutations. The script uses the final quarter of saved frames and gives each run with finite Q equal weight for that residue.
+For 1 ns per-residue Q, run `eda/plot_per_residue_q_stats.py --group-by {class,region}` and pass mutation names or omit them to facet all mutants. Each facet includes 1 ns WT. For side-by-side 10 ns WT and DA18E per-residue boxplots, use `-l`. Both views use finite Q from the final quarter of saved frames.
 
 We present here a step by step guide on what we did.
 

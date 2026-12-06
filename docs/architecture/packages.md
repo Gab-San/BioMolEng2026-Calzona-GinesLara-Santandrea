@@ -34,6 +34,8 @@ flowchart LR
     end
     subgraph Eda["eda/"]
         QPlots["plot_qvalues.py and plot_per_residue_q_stats.py"]
+        QBoxStats["q_boxplot_stats.py"]
+        Groups["mutation_groups.py"]
         WorstQ["worst_q_value_residues.py"]
         QFigures[/"output/ exploratory Q plots"/]
     end
@@ -77,7 +79,10 @@ flowchart LR
     Explore -->|imports read_data and create_graph| Plot
     QPlots -->|read overall and per-residue Q tables by duration, with independent WT and mutant durations for overall Q| DurationResults
     QPlots -->|write overall Q comparisons and default per-residue comparisons| QFigures
+    QPlots -->|share run-mean boxplot statistics| QBoxStats
+    QPlots -->|classify mutants for per-residue facets| Groups
     WorstQ -->|imports run discovery and per-residue averaging from plot_per_residue_q_stats.py| QPlots
+    WorstQ -->|classifies mutants and annotates residue regions| Groups
     WTInputs -->|preparation config references| Top
     WTInputs -->|NAMD configs reference| Params
 ```

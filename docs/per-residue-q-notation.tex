@@ -18,6 +18,14 @@ The saved 1 ns and 10 ns results have \(n_1=2003\) and \(n_{10}=20003\), giving 
 \[ \boxed{\overline{q_{i,m,l}}=\frac{1}{|R_{i,m,l}|}\sum_{r\in R_{i,m,l}}\overline{q_{i,m,l}^{(r)}}} \qquad (|R_{i,m,l}|>0). \]
 Each contributing run receives equal weight, even if the number of finite frames differs. If \(R_{i,m,l}\) is empty, the mean is undefined and the residue is omitted for that mutation and duration.
 \medskip\noindent Implementation \texttt{eda/plot\_per\_residue\_q\_stats.py}.
+
+\subsection*{1 ns facets and 10 ns boxplots}
+At 1 ns, \texttt{--group-by} places each mutant's \(\overline{q_{i,m,1}}\) in its class or region facet. Every facet includes \(\overline{q_{i,\mathrm{WT},1}}\) wherever defined.
+
+At 10 ns (\texttt{-l}), the WT and DA18E boxes use the rules on page 2 with per-residue run means \(q_{i,m,10}^{(r)}=\overline{q_{i,m,10}^{(r)}}\). For at least two contributing runs, their sample SD is
+\[ \sigma_{i,m,10}=\sqrt{\frac{1}{|R_{i,m,10}|-1}
+   \sum_{r\in R_{i,m,10}}\bigl(q_{i,m,10}^{(r)}-\overline{q_{i,m,10}}\bigr)^2}. \]
+Whiskers span the extreme run means within \(\overline{q_{i,m,10}}\pm 2\sigma_{i,m,10}\). Run means beyond them are outliers. WT is shown only by its boxes.
 \clearpage
 \section*{Overall Q across replicate runs}
 The observation \(q_{m,l}^{(r,f^{(k)})}\) is the overall Q in the \(k\)-th saved row of run \(r\)'s \texttt{analysis/qvalue.dat}. It has no residue index.
