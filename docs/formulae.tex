@@ -97,4 +97,19 @@ For residue \(i\) and a reported winning group \(c\), the \texttt{Neighbouring} 
    \quad\Longleftrightarrow\quad g(i)=c \;\text{ or }\; \{g(i),c\}\in\mathcal B. \]
 Otherwise the column is \(\mathrm{No}\), including for a mixed group or when there is no winner. A residue labelled \(\mathrm{rest}\) and a winning group of \(\mathrm{rest}\) satisfy the same-label rule.
 For example, \(g(i)=\beta_5\) and \(c=\beta_6\) yield \(\mathrm{Yes}\).
+\clearpage
+\section*{Overall-Q gain by substitution}
+Let \(U\) contain all distinct standalone single-point mutants in the selected results directory, and let \(p(m)\) be the substituted position of mutant \(m\). Replicate directories contribute to one mutant identity. The default duration is 1 ns. For duration \(l\), use the same-duration overall means from page 2. With a positive WT mean, the gain in percent is
+\[ G(m)=\max\left(0,\;100\frac{\overline{q_{m,l}}-\overline{q_{\mathrm{WT},l}}}{\overline{q_{\mathrm{WT},l}}}\right). \]
+Apply the zero floor per substitution. A decrease contributes one observation with gain zero. For any set of positions \(C\), let \(U_C=\{m\in U\mid p(m)\in C\}\). The plotted mean is
+\[ \overline G(C)=\frac{1}{|U_C|}\sum_{m\in U_C}G(m),\qquad |U_C|>0. \]
+An empty \(U_C\) has an undefined mean. The residue-position plot uses \(C=\{i\}\). The category plot pools individual substitutions across all positions in each category.
+
+\subsection*{Region-edge categories}
+Use the inclusive structural ranges on page 4 and let \(H\) be their union. For a named range \([a,b]\), the edge width in residues is
+\[ w(a,b)=\max\left(1,\left\lfloor \frac{b-a+1}{10}+\frac12\right\rfloor\right). \]
+The inside-edge set \(E_{\mathrm{in}}\) is the union of the first and last \(w(a,b)\) residues of each range. The outside-edge set \(E_{\mathrm{out}}\) is the union of its outward flanks of the same width, stopping at a named region or the chain terminus. Unions count the shared residue 33 and flanks meeting in a gap once.
+The four plotted sets, in order, are inside edge \(E_{\mathrm{in}}\), region interior \(H\setminus E_{\mathrm{in}}\), outside edge \(E_{\mathrm{out}}\), and other unassigned residues \(\{1,\ldots,143\}\setminus(H\cup E_{\mathrm{out}})\).
+
+\medskip\noindent In \texttt{eda/plot\_mutation\_positions.py}, choose \texttt{--position} for the residue-position gain plot or \texttt{--edges} for the region-edge gain plot.
 \end{document}

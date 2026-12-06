@@ -62,6 +62,8 @@ flowchart TD
     Measure -->|one section per executed stage| TimingReport[/"output/timing/DURATION/RUN/timing.txt"/]
     Data -->|qvalue.dat from separately selected WT and mutant durations| OverallQ("Average finite Q from the final quarter of each run and summarize the run means")
     OverallQ -->|optionally restrict boxes to variants with multiple usable runs| OverallQFigure[/"Overall Q boxplot PNG with WT mean and 2 sample SD band when defined"/]
+    Data -->|qvalue.dat for all standalone single-point mutants and same-duration WT| QGain("Average final-quarter Q by run, then floor each substitution's relative gain at zero")
+    QGain -->|pool substitutions by residue position or region-edge category, as selected| QGainFigures[/"Q-gain plot PNG in eda/output/"/]
     Residues --> QPlot("Average finite per-residue Q from the final quarter of each run")
     QPlot -->|1 ns means across runs, grouped by class or region, with WT in each facet| QFigures[/"Per-residue Q plot PNG"/]
     QPlot -->|10 ns WT and DA18E distributions of run means for each residue| QFigures
@@ -71,6 +73,6 @@ flowchart TD
     Residues -->|mutant runs at 1 ns| Families
 ```
 
-Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` unless they start with `common/`, which is relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.
+Rounded boxes are operations, diamonds are decisions, and slanted boxes are files or artifact directories. Paths are relative to `pipeline/` except for `common/` and `eda/` paths, which are relative to the repository root. `RUN` is the mutation name or `WT`, with a numeric suffix for later runs. `POSITION` is the scanned residue position.
 
 [Position scanning](../../pipeline/scripts/position_scan.sh) sorts on the second column in ascending numeric order. [Postprocessing](../../pipeline/scripts/postprocess.sh) passes only the top-level `analysis/*.dat` files to the pipeline plotter. The [overall Q](../../eda/plot_qvalues.py) and [per-residue Q](../../eda/plot_per_residue_q_stats.py) plots also run as standalone exploratory analyses.

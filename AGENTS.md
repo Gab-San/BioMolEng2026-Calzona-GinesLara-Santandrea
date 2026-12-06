@@ -12,7 +12,7 @@ This repository investigates thermostable mutations of yeast cofilin (1COF). Its
 - Describe duration choices, defaults, required flags, and exclusive options in `--help`. Overall-Q plots select WT and mutant durations independently. Per-residue 1 ns plots require class or region grouping and show the WT mean in every facet where it is defined. The 10 ns view shows separate WT and DA18E boxes at each residue.
 - Use one run mean per observation in replicate boxplots. Show a dotted mean, solid median, 25th and 75th percentiles, and whiskers ending at the observed extremes within the mean ± two sample standard deviations. Plot observations beyond that interval as outliers. Use the sample denominator `number of contributing runs - 1` and omit the SD band for a single WT run. In the 10 ns per-residue view, show WT through its boxes. The horizontal WT line and shaded band belong to the overall-Q view.
 - Keep tables aligned and label plot markers in the legend. In faceted per-residue comparisons, mark missing WT Q only where a mutant in the same facet has a usable mean. Verify CLI behavior and render representative plots from saved data.
-- When a documented definition changes, update `docs/per-residue-q-notation.tex` and rebuild `docs/per-residue-q-notation.pdf` together. Reuse existing symbols consistently, distinguish overall Q from per-residue Q, and inspect the rendered equations and page placement.
+- When a documented definition changes, update `docs/formulae.tex` and rebuild `docs/formulae.pdf` together. Reuse existing symbols consistently, distinguish overall Q from per-residue Q, and inspect the rendered equations and page placement.
 
 ## Architecture documentation
 
