@@ -1,0 +1,5 @@
+{
+  "workbench.editorAssociations": {
+    "**/docs/architecture/*.md": "vscode.markdown.preview.editor"
+  }
+}

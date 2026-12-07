@@ -10,9 +10,11 @@ idx=0
 folder_count=$(find output/build_model -mindepth 1 -maxdepth 1 -type d | wc -l)
 
 while read -r mutation rest; do
+    [[ -z ${PIPELINE_MUTATION:-} || $mutation == "$PIPELINE_MUTATION" ]] || continue
     if [[ $idx -ge $k || $idx -ge $folder_count ]]; then
         break
     fi
+    mutation+=${2-}
     
     # Setting input file from build_model outputs
     export PREPROCESS_INPUT_PDB="output/build_model/${mutation}/1COF_Repair_1.pdb"

@@ -1,6 +1,6 @@
 # Native atomic-contact fraction Q (VMD)
-# Usage: vmd -dispdev text -e atomq_updated.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
-# Defaults: 2.0 fs, 5000 integration steps, analysis, 1 frame, ps.
+# Usage: vmd -dispdev text -e atomq.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
+# Defaults: 2.0 fs, 250 steps per DCD frame, analysis, 1 frame, ps.
 # Requires VMDextensions.tcl (prepareNativeContacts / measureNativeContacts).
 
 # Keep the analysis inside a procedure so Tcl errors stop the entire analysis,
@@ -8,13 +8,13 @@
 proc run_atomq {arguments} {
     set nargs [llength $arguments]
     if {$nargs < 2 || $nargs > 7} {
-        error {Usage: vmd -dispdev text -e atomq_updated.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]}
+        error {Usage: vmd -dispdev text -e atomq.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]}
     }
 
     set psf_file [lindex $arguments 0]
     set dcd_file [lindex $arguments 1]
     set timestep 2.0
-    set dcdfreq 5000
+    set dcdfreq 250
     set output_dir analysis
     set step 1
     set time_unit ps
@@ -44,7 +44,8 @@ proc run_atomq {arguments} {
 
     # Original atomq.tcl needs helper procedures from this extension.
     # Search the working directory first, then next to this Tcl script.
-    set ext "../../../../common/VMDextensions.tcl"
+    set ext "../../../../../common/VMDextensions.tcl"
+    if {[info exists ::env(VMD_EXTENSIONS)]} {set ext $::env(VMD_EXTENSIONS)}
     if {![file readable $ext]} {
         # This fallback works when Tcl exposes the current script path.
         set current_script [info script]

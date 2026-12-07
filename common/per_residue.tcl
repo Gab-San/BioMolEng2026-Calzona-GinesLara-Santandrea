@@ -1,18 +1,18 @@
 # Per-residue native atomic-contact Q (VMD)
-# Usage: vmd -dispdev text -e per_residue_q_pipeline.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
-# Defaults: 2.0 fs, 5000 integration steps, analysis, 1 frame, ps.
+# Usage: vmd -dispdev text -e per_residue.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
+# Defaults: 2.0 fs, 250 steps per DCD frame, analysis, 1 frame, ps.
 # Requires VMDextensions.tcl (prepareNativeContacts).
 
 proc run_per_residue_q {arguments} {
     set nargs [llength $arguments]
     if {$nargs < 2 || $nargs > 7} {
-        error {Usage: vmd -dispdev text -e per_residue_q_pipeline.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]}
+        error {Usage: vmd -dispdev text -e per_residue.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]}
     }
 
     set psf_file [lindex $arguments 0]
     set dcd_file [lindex $arguments 1]
     set timestep 2.0
-    set dcdfreq 5000
+    set dcdfreq 250
     set output_dir analysis
     set step 1
     set time_unit ps
@@ -40,7 +40,8 @@ proc run_per_residue_q {arguments} {
         error "Output path exists but is not a directory: $output_dir"
     }
 
-    set ext "../../../../common/VMDextensions.tcl"
+    set ext "../../../../../common/VMDextensions.tcl"
+    if {[info exists ::env(VMD_EXTENSIONS)]} {set ext $::env(VMD_EXTENSIONS)}
     if {![file readable $ext]} {
         set current_script [info script]
         if {$current_script ne ""} {

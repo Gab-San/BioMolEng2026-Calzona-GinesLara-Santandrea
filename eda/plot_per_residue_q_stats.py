@@ -3,10 +3,14 @@
 import argparse
 import math
 import re
+from collections import defaultdict
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+from mutation_groups import STRUCTURAL_REGIONS, mutation_family
+from q_boxplot_stats import boxplot_stats
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -14,68 +18,80 @@ RESIDUE_SUBDIR = Path("analysis/qvalue_per_residue")
 
 
 def parse_arguments():
-    default_postprocessed_dir = SCRIPT_DIR.parent / "pipeline/output/postprocessed"
+    postprocessed_root = SCRIPT_DIR.parent / "pipeline/output/postprocessed"
 
     parser = argparse.ArgumentParser(
-        usage="%(prog)s [options] [MUTATION ...] [WINDOW] [{ps,ns}]",
-        description="Plot per-residue Q boxplots or compare mean Q across mutations.",
+        usage="%(prog)s [options] [MUTATION ...]",
+        description="Plot grouped 1 ns per-residue means or compare 10 ns WT and DA18E boxplots.",
     )
     parser.add_argument(
         "selection", nargs="*", metavar="MUTATION",
-        help="Mutation names or 'all' (default), followed by a window (default: 2500) "
-             "and its unit (default: ps). Example: WT A45G 2.5 ns.",
+        help="Mutation names or 'all' (default). Includes all available replicate runs "
+             "for each selected mutation and uses the final quarter of saved frames.",
+    )
+    parser.add_argument("-l", action="store_true", help="Compare 10 ns WT and DA18E boxplots")
+    parser.add_argument(
+        "--group-by", choices=("class", "region"),
+        help="Group 1 ns mutants by amino-acid class or structural region (required for 1 ns)",
     )
     parser.add_argument(
         "--postprocessed-dir",
         type=Path,
-        default=default_postprocessed_dir,
-        help=(
-            "Directory containing the mutation directories "
-            f"(default: {default_postprocessed_dir})"
-        ),
+        help="Override the duration-specific directory containing the run folders",
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
         default=None,
-        help="Output directory (default: <mutation>/plots or eda/output for comparisons)",
+        help="Output directory (default: eda/output)",
     )
 
     args = parser.parse_intermixed_args()
+    duration = "10_ns" if args.l else "1_ns"
+    args.postprocessed_dir = args.postprocessed_dir or postprocessed_root / duration
     mutations = args.selection
-    args.time_unit = mutations.pop() if mutations and mutations[-1] in {"ps", "ns"} else "ps"
-    args.window = 2500.0
-    if mutations:
-        try:
-            window = float(mutations[-1])
-        except ValueError:
-            pass
-        else:
-            args.window = window
-            mutations.pop()
-
-    if not math.isfinite(args.window) or args.window <= 0:
-        parser.error("window must be a finite number greater than zero")
     if any(Path(name).name != name or name in {"", ".", ".."} for name in mutations):
         parser.error("mutations must be directory names, not paths")
     if "all" in mutations and mutations != ["all"]:
         parser.error("use 'all' by itself or specify individual mutations")
 
-    args.mutations = list(dict.fromkeys(mutations)) or ["all"]
+    if args.l:
+        if args.group_by:
+            parser.error("--group-by applies only to 1 ns plots")
+        if mutations != ["all"] and any(mutation_name(name) not in {"WT", "DA18E"} for name in mutations):
+            parser.error("-l compares only WT and DA18E")
+        args.mutations = ["WT", "DA18E"]
+    else:
+        if args.group_by is None:
+            parser.error("choose --group-by {class,region} for the 1 ns plot")
+        args.mutations = list(dict.fromkeys([*mutations, "WT"])) if mutations and mutations != ["all"] else ["all"]
     return args
 
 
-def get_mutations(args):
-    if args.mutations != ["all"]:
-        return args.mutations
+def mutation_name(run):
+    return re.sub(r"_[1-9][0-9]*$", "", run)
 
-    mutations = [
-        path.name for path in args.postprocessed_dir.iterdir()
-        if (path / RESIDUE_SUBDIR).is_dir()
-    ]
-    if not mutations:
+
+def get_runs_by_mutation(args):
+    available = defaultdict(list)
+    for path in sorted(args.postprocessed_dir.iterdir()):
+        if any((path / RESIDUE_SUBDIR).glob("residue_*.dat")):
+            available[mutation_name(path.name)].append(path.name)
+    if not available:
         raise FileNotFoundError(f"No per-residue Q output found in {args.postprocessed_dir}")
-    return sorted(mutations, key=lambda name: (name != "WT", name.count("_"), name))
+
+    if args.mutations == ["all"]:
+        mutations = sorted(available, key=lambda name: (name != "WT", name.count("_"), name))
+    else:
+        mutations = list(dict.fromkeys(mutation_name(name) for name in args.mutations))
+        missing = [name for name in mutations if name not in available]
+        if missing:
+            raise FileNotFoundError(
+                f"No per-residue Q output for {', '.join(missing)} in {args.postprocessed_dir}"
+            )
+    if len(mutations) > 1 and "WT" in available and "WT" not in mutations:
+        mutations.append("WT")
+    return {mutation: available[mutation] for mutation in mutations}
 
 
 def get_residue_number(path):
@@ -123,9 +139,8 @@ def read_residue_file(path):
     return times, q_values, time_match.group(1).lower()
 
 
-def load_residue_samples(args, mutation, *, required=True):
-    unit_to_ps = {"ps": 1.0, "ns": 1000.0}
-    residue_dir = args.postprocessed_dir / mutation / RESIDUE_SUBDIR
+def load_residue_samples(args, run, *, required=True):
+    residue_dir = args.postprocessed_dir / run / RESIDUE_SUBDIR
 
     if not residue_dir.is_dir():
         raise FileNotFoundError(f"Per-residue Q directory not found: {residue_dir}")
@@ -138,8 +153,6 @@ def load_residue_samples(args, mutation, *, required=True):
     samples = []
     reference_times = None
     data_unit = None
-
-    window_in_ps = args.window * unit_to_ps[args.time_unit]
 
     for residue_file in files:
         residue = get_residue_number(residue_file)
@@ -158,10 +171,8 @@ def load_residue_samples(args, mutation, *, required=True):
         ):
             raise ValueError(f"Inconsistent time columns in {residue_dir}")
 
-        window_in_data_unit = window_in_ps / unit_to_ps[data_unit]
-        final_time = reference_times[-1]
-        in_window = times >= final_time - window_in_data_unit
-        values = q_values[in_window & np.isfinite(q_values)]
+        tail = q_values[3 * q_values.size // 4:]
+        values = tail[np.isfinite(tail)]
 
         if np.any(values < -1e-6) or np.any(values > 1.0 + 1e-6):
             raise ValueError(f"Q values outside [0, 1] in {residue_file}")
@@ -172,107 +183,141 @@ def load_residue_samples(args, mutation, *, required=True):
 
     if required and not residues:
         raise ValueError(
-            f"No valid Q values found in the final {args.window:g} {args.time_unit} "
-            f"for mutation {mutation}"
+            f"No valid Q values found in the final quarter of saved frames "
+            f"for run {run}"
         )
 
     return residues, samples, data_unit
 
 
-def plot_boxplots(mutation, residues, samples, window_title):
-    fig_width = max(8, 0.53 * len(residues))
-    fig, ax = plt.subplots(
-        figsize=(fig_width, 5.5),
-        layout="constrained",
-    )
+def run_means_by_residue(args, runs):
+    run_means = defaultdict(list)
+    for run in runs:
+        residues, samples, _ = load_residue_samples(args, run, required=False)
+        for residue, values in zip(residues, samples, strict=True):
+            run_means[residue].append(values.mean())
+    return run_means
 
-    ax.boxplot(
-        samples, tick_labels=residues, showmeans=True, meanline=True,
-        meanprops={"linestyle": "-", "color": "black"}, medianprops={"visible": False},
-    )
+
+def mean_q_by_residue(args, runs):
+    return {residue: np.mean(means) for residue, means in run_means_by_residue(args, runs).items()}
+
+
+def plot_boxplots(run_means_by_mutation):
+    residues = sorted({residue for means in run_means_by_mutation.values() for residue in means})
+    positions = {residue: index for index, residue in enumerate(residues)}
+    fig, ax = plt.subplots(figsize=(max(8, 0.56 * len(residues)), 5.5), layout="constrained")
+    for (mutation, run_means), color, offset in zip(
+        run_means_by_mutation.items(), ("tab:blue", "tab:orange"), (-0.19, 0.19), strict=True,
+    ):
+        ax.bxp(
+            [boxplot_stats(str(residue), np.asarray(means)) for residue, means in run_means.items()],
+            positions=[positions[residue] + offset for residue in run_means],
+            widths=0.32, manage_ticks=False, patch_artist=True, label=mutation,
+            showmeans=True, meanline=True, boxprops={"facecolor": color, "alpha": 0.45},
+            meanprops={"linestyle": ":", "color": "black"},
+            medianprops={"linestyle": "-", "color": "black"},
+        )
+    ax.set_xticks(range(len(residues)), labels=residues)
     ax.set(
-        xlabel="Residue number",
-        ylabel="Per-residue Q",
-        title=f"{mutation}: per-residue Q over the final {window_title}",
-        ylim=(0, 1),
+        xlabel="Residue number", ylabel="Mean per-residue Q",
+        title="10 ns per-residue Q by run (final quarter)",
+        xlim=(-0.5, len(residues) - 0.5), ylim=(-0.025, 1.025),
     )
     ax.tick_params(axis="x", labelrotation=90)
-    return fig
+    ax.legend()
+    return fig, residues
 
 
-def plot_comparison(means_by_mutation, window_title):
+def plot_comparison(means_by_mutation, group_by):
     residues = sorted({residue for means in means_by_mutation.values() for residue in means})
+    wt_means = means_by_mutation["WT"]
+    missing_wt = set(residues).difference(wt_means)
     positions = {residue: index for index, residue in enumerate(residues)}
-    series = [(name, means) for name, means in means_by_mutation.items() if name != "WT"]
+    facets = defaultdict(list)
+    for mutation, means in means_by_mutation.items():
+        if mutation != "WT":
+            facets[mutation_family(mutation, group_by=group_by)].append((mutation, means))
+    if not facets:
+        facets["Wild type"] = []
+    elif group_by == "region":
+        region_order = [region for region, _, _ in STRUCTURAL_REGIONS] + ["rest", "mixed"]
+        facets = {region: facets[region] for region in region_order if region in facets}
+
     markers = ("o", "s", "^", "D", "v", "P", "X", "h")
-    colors = plt.get_cmap("tab10").colors
-    per_panel = len(markers)
-    panel_count = math.ceil(len(series) / per_panel)
+    colors = plt.get_cmap("tab20").colors
+    fig_height = sum(max(3.2, 2.6 + 0.24 * math.ceil((len(group) + 2) / 4)) for group in facets.values())
     fig, axes = plt.subplots(
-        panel_count, 1, sharex=True, sharey=True, squeeze=False,
-        figsize=(max(8, 0.53 * len(residues)), max(4.5, 3.0 * panel_count)),
+        len(facets), 1, sharex=True, sharey=True, squeeze=False,
+        figsize=(max(8, 0.53 * len(residues)), max(4.5, fig_height)),
         layout="constrained",
     )
     bottom_ax = axes[-1, 0]
     bottom_ax.set_xticks(range(len(residues)), labels=residues)
     bottom_ax.set(xlim=(-0.5, len(residues) - 0.5), ylim=(-0.025, 1.025))
 
-    for panel_index, ax in enumerate(axes[:, 0]):
-        start = panel_index * per_panel
-        group = [("WT", means_by_mutation.get("WT", {})), *series[start:start + per_panel]]
-        # Give each mutation its own position within each residue's tick interval.
-        spacing = 0.8 / len(group)
+    missing_wt_in_legend = False
+    for ax, (family, group) in zip(axes[:, 0], facets.items(), strict=True):
+        panel_missing_wt = missing_wt.intersection(residue for _, means in group for residue in means)
+        ax.plot([positions[residue] for residue in wt_means], list(wt_means.values()),
+                linestyle="none", marker="*", color="black", markersize=9, zorder=3, label="WT")
+        spacing = 0.4 / max(1, math.ceil(len(group) / 2))
         for index, (mutation, means) in enumerate(group):
-            offset = (index - (len(group) - 1) / 2) * spacing
+            offset = (index // 2 + 1) * spacing * (-1 if index % 2 == 0 else 1)
             ax.plot(
                 [positions[residue] + offset for residue in means], list(means.values()),
-                linestyle="none", marker="*" if mutation == "WT" else markers[(index + panel_index) % per_panel],
-                color="black" if mutation == "WT" else colors[index - 1], markersize=6 if mutation == "WT" else 3.6,
+                linestyle="none", marker=markers[index // len(colors) % len(markers)],
+                color=colors[index % len(colors)], markersize=3.6,
                 markeredgewidth=0.35, label=mutation,
             )
         ax.grid(axis="x", alpha=0.18)
         ax.set_axisbelow(True)
         ax.tick_params(axis="x", labelbottom=True, labelrotation=90)
         for residue, tick in zip(residues, ax.get_xticklabels(), strict=True):
-            if residue not in group[0][1]:
+            if residue in panel_missing_wt:
                 ax.annotate("×", (0.5, 0), xycoords=tick, color="red", ha="center", va="top", annotation_clip=False)
-        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=min(4, len(group)),
-                  frameon=False, borderaxespad=0)
+        if panel_missing_wt and not missing_wt_in_legend:
+            ax.plot([], [], linestyle="none", marker="$×$", color="red", label="No finite WT Q")
+            missing_wt_in_legend = True
+        ax.legend(loc="lower left", bbox_to_anchor=(0, 1), ncols=4, title=family,
+                  alignment="left", frameon=False, borderaxespad=0)
 
     fig.supxlabel("Residue number")
     fig.supylabel("Mean per-residue Q")
-    fig.suptitle(f"Mean per-residue Q over the final {window_title}")
+    grouping = "amino-acid class" if group_by == "class" else "structural region"
+    fig.suptitle(f"1 ns mean per-residue Q by {grouping} (final quarter)")
     return fig, residues
 
 
 def main():
     args = parse_arguments()
-    mutations = get_mutations(args)
-    window_title = f"{args.window:g} {args.time_unit}"
-    window_label = f"{args.window:g}{args.time_unit}"
+    runs_by_mutation = get_runs_by_mutation(args)
+    if "WT" not in runs_by_mutation:
+        raise FileNotFoundError(f"No per-residue Q output for WT in {args.postprocessed_dir}")
+    samples = {
+        mutation: run_means_by_residue(args, runs)
+        for mutation, runs in runs_by_mutation.items()
+    }
+    for mutation, run_means in samples.items():
+        if not run_means:
+            if mutation == "WT" or args.l:
+                raise ValueError(f"No finite per-residue Q values for {mutation}")
+            print(f"No finite per-residue Q values for {mutation}")
+    samples = {mutation: run_means for mutation, run_means in samples.items() if run_means}
 
-    if len(mutations) == 1:
-        mutation = mutations[0]
-        residues, samples, data_unit = load_residue_samples(args, mutation)
-        fig = plot_boxplots(mutation, residues, samples, window_title)
-        output_dir = args.output_dir or args.postprocessed_dir / mutation / "plots"
-        filename = f"qvalue_per_residue_mean_variance_last_{window_label}.png"
-        print(f"Mutation: {mutation}")
-        print(f"Window: final {window_title} (trajectory time unit: {data_unit})")
+    if args.l:
+        fig, residues = plot_boxplots(samples)
+        filename = "qvalue_per_residue_boxplots_WT_DA18E_10_ns_last_quarter.png"
     else:
-        means_by_mutation = {}
-        wt = ["WT"] if any((args.postprocessed_dir / "WT" / RESIDUE_SUBDIR).glob("residue_*.dat")) else []
-        for mutation in [*(name for name in mutations if name != "WT"), *wt]:
-            residues, samples, _ = load_residue_samples(args, mutation, required=mutation != "WT")
-            means_by_mutation[mutation] = {
-                residue: values.mean() for residue, values in zip(residues, samples, strict=True)
-            }
-        fig, residues = plot_comparison(means_by_mutation, window_title)
-        output_dir = args.output_dir or SCRIPT_DIR / "output"
-        filename = f"qvalue_per_residue_mean_comparison_last_{window_label}.png"
-        print(f"Mutations compared: {len(mutations)}")
-        print(f"Window: final {window_title}")
+        means_by_mutation = {
+            mutation: {residue: np.mean(means) for residue, means in run_means.items()}
+            for mutation, run_means in samples.items()
+        }
+        fig, residues = plot_comparison(means_by_mutation, args.group_by)
+        selection = "_selected" if args.mutations != ["all"] else ""
+        filename = f"qvalue_per_residue_mean_comparison_1_ns_by_{args.group_by}{selection}_last_quarter.png"
 
+    output_dir = args.output_dir or SCRIPT_DIR / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
     plot_path = output_dir / filename
     try:
@@ -280,6 +325,7 @@ def main():
     finally:
         plt.close(fig)
 
+    print(f"Mutations plotted: {len(samples)}")
     print(f"Residues plotted: {len(residues)}")
     print(f"Saved plot: {plot_path}")
 

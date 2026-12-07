@@ -1,3 +1,4 @@
+from argparse import ArgumentParser
 import re
 import sys
 from collections import defaultdict
@@ -153,6 +154,9 @@ def plot_wt_rmsf_by_structure(rmsf: pd.Series, output_dir: Path):
 
 
 def main():
+    parser = ArgumentParser()
+    parser.add_argument("-l", action="store_true", help="Use 10 ns WT RMSF (default: 1 ns)")
+    duration = "10_ns" if parser.parse_args().l else "1_ns"
     sys.path.insert(0, str(PIPELINE_DIR.parent))
     from common.plot import create_graph, read_data
 
@@ -167,8 +171,14 @@ def main():
         output_dir / "promising_positions.png",
     )
 
-    rmsf_path = output_dir / "postprocessed" / "WT" / "analysis" / "rmsfCA.dat"
+    postprocessed = output_dir / "postprocessed" / duration
+    wt_paths = ("WT", "WT_1")
+    rmsf_path = next((postprocessed / run / "analysis/rmsfCA.dat" for run in wt_paths
+                      if (postprocessed / run / "analysis/rmsfCA.dat").is_file()),
+                     postprocessed / "WT/analysis/rmsfCA.dat")
     rmsf = read_data(rmsf_path).set_index("Residue")["RMSF (Å)"]
+    rmsf_output_dir = rmsf_path.parent.parent / "plots" if duration == "10_ns" else output_dir
+    rmsf_output_dir.mkdir(exist_ok=True)
     if not rmsf.index.is_unique:
         raise ValueError(f"{rmsf_path}: duplicate residue numbers")
     normalized_scores, normalized_rmsf = minmax_normalize(mutation_scores).align(
@@ -182,10 +192,10 @@ def main():
     create_graph(
         smooth(delta).reset_index(),
         f"Normalized mutation score vs. WT Cα RMSF ({SMOOTHING_WINDOW}-residue moving average)",
-        output_dir / "delta.png",
+        rmsf_output_dir / "delta.png",
     )
-    plot_residue_groups(normalized_scores, normalized_rmsf, output_dir)
-    plot_wt_rmsf_by_structure(rmsf, output_dir)
+    plot_residue_groups(normalized_scores, normalized_rmsf, rmsf_output_dir)
+    plot_wt_rmsf_by_structure(rmsf, rmsf_output_dir)
 
 
 if __name__ == "__main__":

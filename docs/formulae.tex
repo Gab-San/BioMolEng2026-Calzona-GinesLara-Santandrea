@@ -1,0 +1,115 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=26mm]{geometry}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\begin{document}
+\begin{center}\LARGE Per-residue Q across replicate runs\end{center}
+\section*{Indices and observations}
+Let \(l\in\{1,10\}\) denote the simulation duration in ns, \(m\) denote wild type (WT), a single-point mutant, or a multiple-point mutant, and \(i\) denote the residue position.
+Write \(r_{m,l}^{(j)}=(f^{(1)},\ldots,f^{(n_l)})\) for the \(j\)-th run's ordered sequence of saved frames and \(R_{m,l}=\{r_{m,l}^{(j)}\}_j\) for the set of runs.
+The value \(q_{i,m,l}^{(r,f^{(k)})}\) is the Q observation for residue \(i\) in the \(k\)-th saved frame of run \(r\).
+\section*{Frame selection}
+The final-quarter slice starts at \(k_0=\lfloor 0.75n_l\rfloor+1\) and contains \(N_l=n_l-\lfloor 0.75n_l\rfloor\) saved frames before filtering.
+\[ K_{i,m,l}^{(r)}=\{k\in\{k_0,\ldots,n_l\}\mid q_{i,m,l}^{(r,f^{(k)})}\text{ is finite}\}. \]
+The saved 1 ns and 10 ns results have \(n_1=2003\) and \(n_{10}=20003\), giving \(N_1=501\) and \(N_{10}=5001\).
+\section*{Averaging across runs}
+\[ R_{i,m,l}=\{r\in R_{m,l}\mid |K_{i,m,l}^{(r)}|>0\}. \]
+\[ \overline{q_{i,m,l}^{(r)}}=\frac{1}{|K_{i,m,l}^{(r)}|}\sum_{k\in K_{i,m,l}^{(r)}}q_{i,m,l}^{(r,f^{(k)})},\qquad r\in R_{i,m,l}. \]
+\[ \boxed{\overline{q_{i,m,l}}=\frac{1}{|R_{i,m,l}|}\sum_{r\in R_{i,m,l}}\overline{q_{i,m,l}^{(r)}}} \qquad (|R_{i,m,l}|>0). \]
+Each contributing run receives equal weight, even if the number of finite frames differs. If \(R_{i,m,l}\) is empty, the mean is undefined and the residue is omitted for that mutation and duration.
+\medskip\noindent Implementation \texttt{eda/plot\_per\_residue\_q\_stats.py}.
+
+\subsection*{1 ns facets and 10 ns boxplots}
+At 1 ns, \texttt{--group-by} places each mutant's \(\overline{q_{i,m,1}}\) in its class or region facet. Every facet includes \(\overline{q_{i,\mathrm{WT},1}}\) wherever defined.
+
+At 10 ns (\texttt{-l}), the WT and DA18E boxes use the rules on page 2 with per-residue run means \(q_{i,m,10}^{(r)}=\overline{q_{i,m,10}^{(r)}}\). For at least two contributing runs, their sample SD is
+\[ \sigma_{i,m,10}=\sqrt{\frac{1}{|R_{i,m,10}|-1}
+   \sum_{r\in R_{i,m,10}}\bigl(q_{i,m,10}^{(r)}-\overline{q_{i,m,10}}\bigr)^2}. \]
+Whiskers span the extreme run means within \(\overline{q_{i,m,10}}\pm 2\sigma_{i,m,10}\). Run means beyond them are outliers. WT is shown only by its boxes.
+\clearpage
+\section*{Overall Q across replicate runs}
+The observation \(q_{m,l}^{(r,f^{(k)})}\) is the overall Q in the \(k\)-th saved row of run \(r\)'s \texttt{analysis/qvalue.dat}. It has no residue index.
+Using the start index \(k_0\) defined on page 1, keep the frame indices
+\[ K_{m,l}^{(r)}=\{k\in\{k_0,\ldots,n_l\}\mid q_{m,l}^{(r,f^{(k)})}\text{ is finite}\}. \]
+For each run \(r\in R_{m,l}\) with \(|K_{m,l}^{(r)}|>0\), its overall mean is
+\[ \boxed{q_{m,l}^{(r)}=\frac{1}{|K_{m,l}^{(r)}|}\sum_{k\in K_{m,l}^{(r)}}q_{m,l}^{(r,f^{(k)})}}. \]
+Let \(A_{m,l}=\{r\in R_{m,l}\mid |K_{m,l}^{(r)}|>0\}\) be the contributing runs for overall Q. For at least one run, the empirical mean is \(\overline{q_{m,l}}\). The sample standard deviation \(\sigma_{m,l}\) requires at least two runs.
+\[ \overline{q_{m,l}}=\frac{1}{|A_{m,l}|}\sum_{r\in A_{m,l}}q_{m,l}^{(r)},\qquad
+   \sigma_{m,l}=\sqrt{\frac{1}{|A_{m,l}|-1}\sum_{r\in A_{m,l}}\bigl(q_{m,l}^{(r)}-\overline{q_{m,l}}\bigr)^2}. \]
+Each box uses one observation \(q_{m,l}^{(r)}\) per contributing run. Its lower and upper edges are the 25th and 75th percentiles. The solid line is the median and the dotted line is \(\overline{q_{m,l}}\).
+The whiskers end at the minimum and maximum observations within the closed interval
+\[ [\overline{q_{m,l}}-2\sigma_{m,l},\;\overline{q_{m,l}}+2\sigma_{m,l}]. \]
+Observations outside that interval are plotted individually as outliers. The percentiles and mean use all contributing runs, including those plotted as outliers. For a single contributing run, the box and whiskers coincide at its run mean.
+
+Select the WT and mutant durations independently with \texttt{--wt-duration} and \texttt{--mutant-duration}. For the selected WT duration the horizontal dotted line is \(\overline{q_{\mathrm{WT},l}}\). With at least two WT runs, the shaded band is \(\overline{q_{\mathrm{WT},l}}\pm 2\sigma_{\mathrm{WT},l}\).
+
+\medskip\noindent Implementation \texttt{eda/plot\_qvalues.py}.
+\clearpage
+\section*{Amino-acid families and 1 ns Q changes}
+Classify each introduced amino acid by its side chain.\footnote{\href{https://chemed.chem.purdue.edu/genchem/topicreview/bp/1biochem/amino2.html}{Purdue Chemistry, The Amino Acids}.}
+\begin{center}
+\begin{tabular}{ll}
+Hydrophobic (nonpolar) & A, F, G, I, L, M, P, V, W \\
+Hydrophilic (polar uncharged) & C, N, Q, S, T, Y \\
+Acidic & D, E \\
+Basic & H, K, R
+\end{tabular}
+\end{center}
+Let \(c(m)\) be the class shared by all introduced amino acids in mutant \(m\), or \(\mathrm{mixed}\) if they span multiple classes. For each label \(c\), including \(\mathrm{mixed}\), define
+\[ M_c=\{m\ne\mathrm{WT}\mid c(m)=c\},\qquad \mathcal M=\{M_c\}_c. \]
+For each of the ten residues \(i\) with the lowest defined 1 ns WT mean Q, the change for mutant \(m\) is
+\[ \Delta\overline{q_{i,m,1}}=\overline{q_{i,m,1}}-\overline{q_{i,\mathrm{WT},1}}. \]
+For each family \(M\), retain mutants with a contributing 1 ns run for residue \(i\), then consider all families with at least one such mutant.
+\[ M'_{i,1}(M)=\{m\in M\mid |R_{i,m,1}|>0\},\qquad
+   \mathcal M'_{i,1}=\{M\in\mathcal M\mid |M'_{i,1}(M)|>0\}. \]
+The set of winning families is
+\[ \boxed{\mathcal M^*_{i,1}=\operatorname*{arg\,max}_{M\in\mathcal M'_{i,1}}
+   \left[\frac{1}{|M'_{i,1}(M)|}\sum_{m\in M'_{i,1}(M)}\Delta\overline{q_{i,m,1}}\right]}. \]
+Each eligible mutant receives equal weight. All tied winners are reported, even if the maximum mean change is negative. An empty \(\mathcal M'_{i,1}\) yields no winner.
+
+\medskip\noindent Implementation \texttt{eda/worst\_q\_value\_residues.py}.
+\clearpage
+\section*{Structural regions and 1 ns Q changes}
+The residue intervals below are inclusive and come from Figure 1B on p.~366 of \texttt{references/Yeast Cofilin.pdf}.
+\begin{center}
+\begin{tabular}{ll}
+Helices & \(\alpha_1\) 10--21, \(\alpha_2\) 50--55, \(\alpha_3\) 95--111, \(\alpha_4\) 129--137 \\
+Strands & \(\beta_1\) 7--9, \(\beta_2\) 27--33, \(\beta_3\) 38--45 \\
+        & \(\beta_4\) 63--73, \(\beta_5\) 78--89, \(\beta_6\) 117--121 \\
+Reverse turn III & 33--36 \\
+Open reverse turn I & 58--61 \\
+Reverse turn I & 90--93
+\end{tabular}
+\end{center}
+Let \(g(p)\) be the structural label for residue position \(p\). At the shared boundary \(p=33\), use \(g(33)=\beta_2\). For positions outside the listed regions, use \(g(p)=\mathrm{rest}\).
+Let \(S(m)\) be the set of substitution sites of mutant \(m\), and define its structural group by
+\[ c_{\mathrm{region}}(m)=
+   \begin{cases}g_0,&\{g(p):p\in S(m)\}=\{g_0\},\\ \mathrm{mixed},&|\{g(p):p\in S(m)\}|>1.\end{cases} \]
+Use \(c_{\mathrm{region}}\) in place of \(c\) in \(M_c\). The same residue-specific eligibility rule, mean \(\Delta\overline{q_{i,m,1}}\), and set of maximizers apply to the ten lowest-Q 1 ns WT residues.
+In \texttt{eda/worst\_q\_value\_residues.py}, select \texttt{--group-by region} for structural groups or \texttt{--group-by class} for the default amino-acid families.
+
+\subsection*{Neighbouring regions}
+The unordered pairs of neighbouring \(\beta\)-strands are
+\[ \mathcal B=\bigl\{\{\beta_5,\beta_6\},\{\beta_4,\beta_5\},\{\beta_2,\beta_4\},
+   \{\beta_2,\beta_3\},\{\beta_1,\beta_3\}\bigr\}. \]
+For residue \(i\) and a reported winning group \(c\), the \texttt{Neighbouring} column is defined by
+\[ \mathrm{Neighbouring}(i,c)=\mathrm{Yes}
+   \quad\Longleftrightarrow\quad g(i)=c \;\text{ or }\; \{g(i),c\}\in\mathcal B. \]
+Otherwise the column is \(\mathrm{No}\), including for a mixed group or when there is no winner. A residue labelled \(\mathrm{rest}\) and a winning group of \(\mathrm{rest}\) satisfy the same-label rule.
+For example, \(g(i)=\beta_5\) and \(c=\beta_6\) yield \(\mathrm{Yes}\).
+\clearpage
+\section*{Overall-Q gain by substitution}
+Let \(U\) contain all distinct standalone single-point mutants in the selected results directory, and let \(p(m)\) be the substituted position of mutant \(m\). Replicate directories contribute to one mutant identity. The default duration is 1 ns. For duration \(l\), use the same-duration overall means from page 2. With a positive WT mean, the gain in percent is
+\[ G(m)=\max\left(0,\;100\frac{\overline{q_{m,l}}-\overline{q_{\mathrm{WT},l}}}{\overline{q_{\mathrm{WT},l}}}\right). \]
+Apply the zero floor per substitution. A decrease contributes one observation with gain zero. For any set of positions \(C\), let \(U_C=\{m\in U\mid p(m)\in C\}\). The plotted mean is
+\[ \overline G(C)=\frac{1}{|U_C|}\sum_{m\in U_C}G(m),\qquad |U_C|>0. \]
+An empty \(U_C\) has an undefined mean. The residue-position plot uses \(C=\{i\}\). The category plot pools individual substitutions across all positions in each category.
+
+\subsection*{Region-edge categories}
+Use the inclusive structural ranges on page 4 and let \(H\) be their union. For a named range \([a,b]\), the edge width in residues is
+\[ w(a,b)=\max\left(1,\left\lfloor \frac{b-a+1}{10}+\frac12\right\rfloor\right). \]
+The inside-edge set \(E_{\mathrm{in}}\) is the union of the first and last \(w(a,b)\) residues of each range. The outside-edge set \(E_{\mathrm{out}}\) is the union of its outward flanks of the same width, stopping at a named region or the chain terminus. Unions count the shared residue 33 and flanks meeting in a gap once.
+The four plotted sets, in order, are inside edge \(E_{\mathrm{in}}\), region interior \(H\setminus E_{\mathrm{in}}\), outside edge \(E_{\mathrm{out}}\), and other unassigned residues \(\{1,\ldots,143\}\setminus(H\cup E_{\mathrm{out}})\).
+
+\medskip\noindent In \texttt{eda/plot\_mutation\_positions.py}, choose \texttt{--position} for the residue-position gain plot or \texttt{--edges} for the region-edge gain plot.
+\end{document}

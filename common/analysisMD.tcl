@@ -1,6 +1,6 @@
 # Cofilin trajectory analysis (VMD)
 # Usage: vmd -dispdev text -e analysisMD.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
-# Defaults: 2.0 fs, 5000 integration steps, analysis, 1 frame, ps.
+# Defaults: 2.0 fs, 250 steps per DCD frame, analysis, 1 frame, ps.
 
 # =================================================
 # INPUT PARAMETERS
@@ -21,7 +21,7 @@ if {$nargs < 2 || $nargs > 7} {
 set psf_file [lindex $argv 0]
 set dcd_file [lindex $argv 1]
 set timestep 2.0
-set dcdfreq 5000
+set dcdfreq 250
 set output_dir analysis
 set step 1
 set time_unit ps
