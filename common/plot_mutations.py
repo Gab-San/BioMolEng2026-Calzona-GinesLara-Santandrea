@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plot analysisMD metrics against WT, with optional grouped subplots."""
+"""Plot analysisMD metrics for WT alone or against mutants, with optional replica averaging and duration selection."""
 import argparse
 import math
 import re
@@ -38,22 +38,35 @@ def safe(s):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('features', nargs='*', help='Analysis filenames without .dat, or all')
+    p.add_argument('--duration', choices=['1_ns','10_ns'])
     p.add_argument('--root', type=Path, default=Path('postprocessed'))
     p.add_argument('--mode', choices=['general','grouped','both'], default='both')
-    p.add_argument('--group-size', type=positive, default=5, help='Total curves per group, including WT')
+    p.add_argument('--group-size', type=positive, default=5, help='Total variants per group, including WT')
     p.add_argument('--columns', type=positive, default=2, help='Subplot grid columns')
     p.add_argument('--last-frames', type=positive)
     p.add_argument('--metric', action='append', help='Exact dependent-column header; repeat to select multiple')
     p.add_argument('--list', action='store_true', help='List available WT features and headers')
     p.add_argument('--mutations', nargs='+', help='Mutation directories in desired order (WT automatic)')
+    p.add_argument('--wt-only', action='store_true', help='Plot WT and its replicas only')
+    p.add_argument('--wt-replicas', choices=['mean','individual','both'], default='mean', help='WT display: mean ± sample SD, individual replicas, or both')
+    p.add_argument('--replicas', choices=['auto','mean','individual'], default='auto', help='Mutant grouping: auto averages with --duration, otherwise separate runs')
     p.add_argument('--title', help='Custom figure title prefix')
     p.add_argument('-o','--output', type=Path, help='Output directory; otherwise show figures')
     p.add_argument('--format', choices=['png','pdf','svg'], default='png')
     p.add_argument('--dpi', type=positive, default=300)
     args = p.parse_args()
-    if args.group_size < 2:
+    if args.wt_only and args.mutations:
+        p.error('--wt-only and --mutations cannot be combined')
+    if args.group_size < 2 and not args.wt_only:
         p.error('--group-size must include WT and at least one mutation')
-    wt = args.root / 'WT' / 'analysis'
+    if args.duration:
+        args.root = args.root / args.duration
+    average_mutants = args.replicas == 'mean' or (args.replicas == 'auto' and args.duration is not None)
+    run_dirs = sorted(d for d in args.root.iterdir() if (d / 'analysis').is_dir())
+    wt_names = [d.name for d in run_dirs if re.fullmatch(r'WT(?:_\d+)?', d.name)]
+    if not wt_names:
+        raise ValueError('No WT runs found')
+    wt = args.root / wt_names[0] / 'analysis'
     available = {f.stem:f for f in sorted(wt.glob('*.dat'))}
     if not available:
         raise ValueError(f'No WT .dat files in {wt}')
@@ -64,33 +77,50 @@ def main():
     if not args.features:
         p.error('Choose a feature, all, or --list')
     features = list(available) if args.features == ['all'] else list(dict.fromkeys(Path(s).stem for s in args.features))
-    names = args.mutations if args.mutations else sorted(d.name for d in args.root.iterdir() if d.is_dir() and d.name != 'WT')
-    names = list(dict.fromkeys(n for n in names if n != 'WT'))
+    variants = {}
+    for d in run_dirs:
+        if d.name not in wt_names:
+            key = re.sub(r'_\d+$', '', d.name) if average_mutants else d.name
+            variants.setdefault(key, []).append(d.name)
+    names = [] if args.wt_only else (args.mutations or sorted(variants))
+    names = list(dict.fromkeys(names))
     for name in names:
-        if not (args.root / name).is_dir():
-            raise ValueError(f'Unknown mutation: {name}')
+        if name not in variants:
+            raise ValueError(f'Unknown variant: {name}')
+    variants['WT'] = wt_names
     colors = {n: plt.get_cmap('turbo')(i/max(1,len(names)-1)) for i,n in enumerate(names)}
-    styles = ['-', '--', '-.', ':']
+
     jobs = []
     matched = set()
     for feature in features:
         if feature not in available:
             raise ValueError(f'Unknown WT feature: {feature}; use --list')
-        baseline = read_data(available[feature], args.last_frames)
+        last = None if feature == 'rmsfCA' else args.last_frames
+        baseline = read_data(available[feature], last)
         metrics = [m for m in baseline.columns[1:] if not args.metric or m in args.metric]
         if not metrics:
             continue
         matched.update(metrics)
-        tables = {'WT': baseline}
-        for name in names:
-            path = args.root / name / 'analysis' / available[feature].name
-            if not path.is_file():
-                print(f'Skipping missing file: {path}')
-                continue
-            data = read_data(path, args.last_frames)
-            if list(data.columns) != list(baseline.columns):
-                raise ValueError(f'{path}: headers do not match WT')
-            tables[name] = data
+        tables = {}
+        for name in ['WT'] + names:
+            runs = []
+            run_labels = []
+            for run in variants[name]:
+                path = args.root / run / 'analysis' / available[feature].name
+                if not path.is_file():
+                    if args.duration or name == 'WT':
+                        raise ValueError(f'Missing file: {path}')
+                    print(f'Skipping missing file: {path}')
+                    continue
+                data = read_data(path, last)
+                if list(data.columns) != list(baseline.columns):
+                    raise ValueError(f'{path}: headers do not match WT')
+                if data.iloc[:,0].duplicated().any():
+                    raise ValueError(f'{path}: duplicate x coordinates')
+                runs.append(data.set_index(data.columns[0]))
+                run_labels.append(run)
+            if runs:
+                tables[name] = list(zip(run_labels, runs))
         for metric in metrics:
             jobs.append((feature,metric,tables))
     if args.metric and set(args.metric)-matched:
@@ -101,25 +131,42 @@ def main():
         args.output.mkdir(parents=True, exist_ok=True)
     used = set()
     for feature, metric, tables in jobs:
-        x = tables['WT'].columns[0]
+        x = tables['WT'][0][1].index.name
         mutations = list(tables)[1:]
         # Shared limits make comparisons between panels meaningful.
         def draw(ax, members):
             for n in members:
-                d = tables[n]
-                ax.plot(d[x], d[metric], label=n, color='black' if n=='WT' else colors[n],
-                        linewidth=2.2 if n=='WT' else 1.3, linestyle='-' if n=='WT' else styles[names.index(n)%len(styles)],
-                        zorder=5 if n=='WT' else 2, marker='o' if len(d)==1 else None)
+                runs = tables[n]
+                if n == 'WT' and args.wt_replicas in ('individual', 'both'):
+                    for i, (label, d) in enumerate(runs):
+                        ax.plot(d.index, d[metric], label=label, color=plt.get_cmap('tab20')(i % 20),
+                                linewidth=1.2, alpha=.7, marker='o' if len(d)==1 else None)
+                    if args.wt_replicas == 'individual':
+                        continue
+                aligned = pd.concat([d[metric] for _, d in runs], axis=1, join='inner').sort_index()
+                if aligned.empty:
+                    raise ValueError(f'{n}: no common x coordinates across runs')
+                mean = aligned.mean(axis=1)
+                color = 'black' if n == 'WT' else colors[n]
+                ax.plot(mean.index, mean, label=f'{n} (n={len(runs)})', color=color,
+                        linewidth=2.2 if n=='WT' else 1.3, zorder=5 if n=='WT' else 2,
+                        marker='o' if len(mean)==1 else None)
+                if len(runs) > 1:
+                    sd = aligned.std(axis=1)
+                    ax.fill_between(mean.index.to_numpy(), (mean-sd).to_numpy(),
+                                    (mean+sd).to_numpy(), color=color, alpha=.12)
             ax.set_xlabel(x)
             ax.set_ylabel(metric)
             ax.grid(alpha=.25)
-        for mode in (['general','grouped'] if args.mode=='both' else [args.mode]):
-            title = f'{args.title or feature} — {metric}'
-            if mode == 'general':
+        modes = ['wt'] if args.wt_only else (['general','grouped'] if args.mode=='both' else [args.mode])
+        for mode in modes:
+            prefix = f'{args.duration} — ' if args.duration else ''
+            title = f'{prefix}{args.title or feature} — {metric}'
+            if mode in ('general', 'wt'):
                 fig, ax = plt.subplots(figsize=(11,6), layout='constrained')
                 draw(ax, list(tables))
                 ax.legend(loc='upper left', bbox_to_anchor=(1.01,1), fontsize=8, ncol=max(1,math.ceil(len(tables)/24)))
-                ax.set_title(title + ' — all mutations')
+                ax.set_title(title + (' — wild type' if mode == 'wt' else ' — mutation comparison'))
             else:
                 step = args.group_size-1
                 groups = [mutations[i:i+step] for i in range(0,len(mutations),step)] or [[]]
@@ -136,7 +183,9 @@ def main():
                     ax.set_visible(False)
                 fig.suptitle(title + ' — grouped comparison')
             if args.output:
-                stem = f'{safe(feature)}_{safe(metric)}_{mode}'
+                prefix = f'{args.duration}_' if args.duration else ''
+                suffix = f'wt_{args.wt_replicas}' if mode == 'wt' else mode
+                stem = f'{prefix}{safe(feature)}_{safe(metric)}_{suffix}'
                 path = args.output / f'{stem}.{args.format}'
                 i=2
                 while path in used:
