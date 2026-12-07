@@ -20,3 +20,12 @@ The combined group aggregated the results of both type of analysis.
 DA18E was chosen as a single-point mutation extracted from the low-risk energy group.
 
 Selected mutations: DA18E, AA9N_DA18E_TA87M_SA89I (low-risk energy), AA9N_DA18E_LA29I_AA35D_NA76G_SA81N_TA87M_SA89I_VA95I_RA96K_VA115I_SA116A_VA119I_DA130E (low-risk combined)
+
+# KNN
+
+Selected mutations:
+TA44L_LA112F_VA132L
+TA44L_TA87I_LA112F
+TA44L_VA132L_GA139M
+TA44L_VA95P_GA139M
+TA44L_VA95P_LA112F
