@@ -16,6 +16,13 @@ def positive(value):
     return n
 
 
+def probability(value):
+    x = float(value)
+    if not (0.0 <= x <= 1.0):
+        raise argparse.ArgumentTypeError('Expected a value between 0 and 1')
+    return x
+
+
 def read_data(path, last_frames):
     data = pd.read_csv(path, sep='\t', comment='#', encoding='utf-8')
     if data.empty or data.shape[1] < 2:
@@ -35,6 +42,12 @@ def safe(s):
     return re.sub(r'[^\w.-]+', '_', s).strip('_.') or 'metric'
 
 
+def smooth_series(series, window):
+    if window is None or window <= 1:
+        return series
+    return series.rolling(window=window, center=True, min_periods=1).mean()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('features', nargs='*', help='Analysis filenames without .dat, or all')
@@ -50,6 +63,9 @@ def main():
     p.add_argument('--wt-only', action='store_true', help='Plot WT and its replicas only')
     p.add_argument('--wt-replicas', choices=['mean','individual','both'], default='mean', help='WT display: mean ± sample SD, individual replicas, or both')
     p.add_argument('--replicas', choices=['auto','mean','individual'], default='auto', help='Mutant grouping: auto averages with --duration, otherwise separate runs')
+    p.add_argument('--smooth', type=positive, help='Centered moving-average window for display only')
+    p.add_argument('--replica-alpha', type=probability, default=0.12, help='Transparency for background replica traces')
+    p.add_argument('--band-alpha', type=probability, default=0.10, help='Transparency for ±SD band around the mean')
     p.add_argument('--title', help='Custom figure title prefix')
     p.add_argument('-o','--output', type=Path, help='Output directory; otherwise show figures')
     p.add_argument('--format', choices=['png','pdf','svg'], default='png')
@@ -133,31 +149,43 @@ def main():
     for feature, metric, tables in jobs:
         x = tables['WT'][0][1].index.name
         mutations = list(tables)[1:]
-        # Shared limits make comparisons between panels meaningful.
+
+        def draw_group(ax, n, wt_mode=False):
+            runs = tables[n]
+            if n == 'WT' and args.wt_replicas in ('individual', 'both'):
+                for _, d in runs:
+                    y = smooth_series(d[metric], args.smooth)
+                    ax.plot(d.index, y, color='0.65', linewidth=0.8,
+                            alpha=args.replica_alpha, zorder=1,
+                            marker='o' if len(d)==1 else None)
+                if args.wt_replicas == 'individual':
+                    return
+
+            aligned = pd.concat([d[metric] for _, d in runs], axis=1, join='inner').sort_index()
+            if aligned.empty:
+                raise ValueError(f'{n}: no common x coordinates across runs')
+            smoothed = aligned.apply(lambda s: smooth_series(s, args.smooth), axis=0)
+            mean = smoothed.mean(axis=1)
+            color = 'black' if n == 'WT' else colors[n]
+            label = f'{n} (n={len(runs)})'
+            line_width = 3.0 if n == 'WT' else 1.8
+            z = 5 if n == 'WT' else 3
+            ax.plot(mean.index, mean, label=label, color=color,
+                    linewidth=line_width, zorder=z,
+                    marker='o' if len(mean)==1 else None)
+            if len(runs) > 1 and args.band_alpha > 0:
+                sd = smoothed.std(axis=1)
+                ax.fill_between(mean.index.to_numpy(), (mean-sd).to_numpy(),
+                                (mean+sd).to_numpy(), color=color,
+                                alpha=args.band_alpha, zorder=z-1)
+
         def draw(ax, members):
             for n in members:
-                runs = tables[n]
-                if n == 'WT' and args.wt_replicas in ('individual', 'both'):
-                    for i, (label, d) in enumerate(runs):
-                        ax.plot(d.index, d[metric], label=label, color=plt.get_cmap('tab20')(i % 20),
-                                linewidth=1.2, alpha=.7, marker='o' if len(d)==1 else None)
-                    if args.wt_replicas == 'individual':
-                        continue
-                aligned = pd.concat([d[metric] for _, d in runs], axis=1, join='inner').sort_index()
-                if aligned.empty:
-                    raise ValueError(f'{n}: no common x coordinates across runs')
-                mean = aligned.mean(axis=1)
-                color = 'black' if n == 'WT' else colors[n]
-                ax.plot(mean.index, mean, label=f'{n} (n={len(runs)})', color=color,
-                        linewidth=2.2 if n=='WT' else 1.3, zorder=5 if n=='WT' else 2,
-                        marker='o' if len(mean)==1 else None)
-                if len(runs) > 1:
-                    sd = aligned.std(axis=1)
-                    ax.fill_between(mean.index.to_numpy(), (mean-sd).to_numpy(),
-                                    (mean+sd).to_numpy(), color=color, alpha=.12)
+                draw_group(ax, n, wt_mode=(n == 'WT'))
             ax.set_xlabel(x)
             ax.set_ylabel(metric)
             ax.grid(alpha=.25)
+
         modes = ['wt'] if args.wt_only else (['general','grouped'] if args.mode=='both' else [args.mode])
         for mode in modes:
             prefix = f'{args.duration} — ' if args.duration else ''
@@ -166,7 +194,10 @@ def main():
                 fig, ax = plt.subplots(figsize=(11,6), layout='constrained')
                 draw(ax, list(tables))
                 ax.legend(loc='upper left', bbox_to_anchor=(1.01,1), fontsize=8, ncol=max(1,math.ceil(len(tables)/24)))
-                ax.set_title(title + (' — wild type' if mode == 'wt' else ' — mutation comparison'))
+                extra = ' — wild type' if mode == 'wt' else ' — mutation comparison'
+                if args.smooth and args.smooth > 1:
+                    extra += f' — smoothed ({args.smooth}-point window)'
+                ax.set_title(title + extra)
             else:
                 step = args.group_size-1
                 groups = [mutations[i:i+step] for i in range(0,len(mutations),step)] or [[]]
@@ -181,10 +212,15 @@ def main():
                     print(f'{feature} / {metric} / group {i}: WT, '+', '.join(group))
                 for ax in list(axes.flat)[len(groups):]:
                     ax.set_visible(False)
-                fig.suptitle(title + ' — grouped comparison')
+                sup = title + ' — grouped comparison'
+                if args.smooth and args.smooth > 1:
+                    sup += f' — smoothed ({args.smooth}-point window)'
+                fig.suptitle(sup)
             if args.output:
                 prefix = f'{args.duration}_' if args.duration else ''
                 suffix = f'wt_{args.wt_replicas}' if mode == 'wt' else mode
+                if args.smooth and args.smooth > 1:
+                    suffix += f'_smooth_{args.smooth}'
                 stem = f'{prefix}{safe(feature)}_{safe(metric)}_{suffix}'
                 path = args.output / f'{stem}.{args.format}'
                 i=2
