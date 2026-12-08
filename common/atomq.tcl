@@ -1,7 +1,28 @@
-# Native atomic-contact fraction Q (VMD)
+# Best et al. smooth native atomic-contact fraction Q (VMD)
 # Usage: vmd -dispdev text -e atomq.tcl -args PSF DCD [TIMESTEP DCDFREQ OUTPUT_DIR STEP TIME_UNIT]
 # Defaults: 2.0 fs, 250 steps per DCD frame, analysis, 1 frame, ps.
-# Requires VMDextensions.tcl (prepareNativeContacts / measureNativeContacts).
+# Self-contained; no VMDextensions.tcl required.
+# Reference: first DCD frame; distances in Angstrom.
+# Requires whole protein coordinates (no periodic-boundary splitting).
+
+# Sum continuous native-contact weights. The stable logistic form avoids
+# overflow for very large distances. Each pair is {a b lambda*r0}.
+proc soft_contact_sum {contacts coords beta} {
+    set sum 0.0
+    foreach contact $contacts {
+        lassign $contact a b threshold
+        set r [veclength [vecsub [lindex $coords $a] [lindex $coords $b]]]
+        set z [expr {$beta * ($r - $threshold)}]
+        if {$z > 0} {
+            set e [expr {exp(-$z)}]
+            set weight [expr {$e / (1.0 + $e)}]
+        } else {
+            set weight [expr {1.0 / (1.0 + exp($z))}]
+        }
+        set sum [expr {$sum + $weight}]
+    }
+    return $sum
+}
 
 # Keep the analysis inside a procedure so Tcl errors stop the entire analysis,
 # rather than allowing VMD's -e command reader to continue with later commands.
@@ -42,27 +63,6 @@ proc run_atomq {arguments} {
         error "Output path exists but is not a directory: $output_dir"
     }
 
-    # Original atomq.tcl needs helper procedures from this extension.
-    # Search the working directory first, then next to this Tcl script.
-    set ext "../../../../../common/VMDextensions.tcl"
-    if {[info exists ::env(VMD_EXTENSIONS)]} {set ext $::env(VMD_EXTENSIONS)}
-    if {![file readable $ext]} {
-        # This fallback works when Tcl exposes the current script path.
-        set current_script [info script]
-        if {$current_script ne ""} {
-            set ext [file join [file dirname [file normalize $current_script]] VMDextensions.tcl]
-        }
-    }
-    if {![file isfile $ext] || ![file readable $ext]} {
-        error "Cannot read VMDextensions.tcl (place it in the working directory or beside this script)"
-    }
-    source $ext
-    foreach helper {prepareNativeContacts measureNativeContacts} {
-        if {[llength [info commands $helper]] == 0} {
-            error "VMDextensions.tcl does not define $helper"
-        }
-    }
-
     puts "Info) Arguments passed: $arguments"
     puts "Info) Timestep: $timestep fs; DCDfreq: $dcdfreq; stride: $step; output: $output_dir; time unit: $time_unit"
 
@@ -71,27 +71,39 @@ proc run_atomq {arguments} {
     set nf [molinfo $molid get numframes]
     if {$nf < 1} {error "No trajectory frames loaded"}
 
-    # Preserve the original Q definition: heavy protein atoms, 4.5 A cutoff,
-    # residue sequence separation strictly greater than 3, frame 0 reference.
+    # Best et al.: native heavy-atom pairs within 4.5 A, separated
+    # by more than three residues; smooth distance-dependent weights.
     set cutoff 4.5
     set minSeqSep 3
+    set beta 5.0
+    set lambda 1.8
     set sel [atomselect $molid "protein and noh"]
     if {[$sel num] == 0} {error "Protein heavy-atom selection is empty"}
     $sel frame 0
 
-    set nativeContacts [prepareNativeContacts $cutoff $sel]
-    array set indexToResid {}
-    foreach idx [$sel get index] resid [$sel get resid] {
-        set indexToResid($idx) $resid
+    # Map global atom indices to positions in the selected coordinate list.
+    # VMD residue is an internal residue index, unlike PDB resid labels.
+    set pos 0
+    foreach idx [$sel get index] residue [$sel get residue] {
+        set indexToPos($idx) $pos
+        set indexToResid($idx) $residue
+        incr pos
     }
+    set reference [$sel get {x y z}]
+    lassign [measure contacts $cutoff $sel $sel] left right
     set filteredContacts {}
-    foreach pair $nativeContacts {
-        lassign $pair i j
-        set ri $indexToResid($i)
-        set rj $indexToResid($j)
-        if {abs($ri - $rj) > $minSeqSep} {
-            lappend filteredContacts $pair
-        }
+    foreach i $left j $right {
+        if {$i == $j} {continue}
+        if {abs($indexToResid($i) - $indexToResid($j)) <= $minSeqSep} {continue}
+        # Canonicalize pairs and remove duplicates regardless of VMD ordering.
+        set key [list [expr {min($i,$j)}] [expr {max($i,$j)}]]
+        if {[info exists seen($key)]} {continue}
+        set seen($key) 1
+        set a $indexToPos($i)
+        set b $indexToPos($j)
+        set r0 [veclength [vecsub [lindex $reference $a] [lindex $reference $b]]]
+        if {$r0 >= $cutoff} {continue}
+        lappend filteredContacts [list $a $b [expr {$lambda * $r0}]]
     }
     set nNative [llength $filteredContacts]
     if {$nNative == 0} {
@@ -105,13 +117,15 @@ proc run_atomq {arguments} {
     set out [open $output_file w]
     fconfigure $out -encoding utf-8 -translation lf
     puts $out "Time ($time_unit)\tQ\tNative contacts"
+    # Third column now contains the effective (fractional) retained-contact count.
 
     # Preserve original starting frame 1; frame 0 defines the reference.
     # Step is the stride of sampled trajectory frames.
     for {set f 1} {$f < $nf} {incr f $step} {
         $sel frame $f
-        set nRetained [measureNativeContacts $filteredContacts $cutoff $sel]
-        set q [expr {double($nRetained) / $nNative}]
+        set coords [$sel get {x y z}]
+        set nRetained [soft_contact_sum $filteredContacts $coords $beta]
+        set q [expr {$nRetained / $nNative}]
         set time_ps [expr {$f * $dcdfreq * $timestep / 1000.0}]
         if {$time_unit eq "ns"} {
             set time [expr {$time_ps / 1000.0}]
@@ -128,6 +142,6 @@ proc run_atomq {arguments} {
 if {[catch {run_atomq $argv} err options]} {
     puts stderr "Error) $err"
     puts stderr [dict get $options -errorinfo]
-    exit
+    exit 1
 }
-exit
+exit 0
